@@ -103,8 +103,7 @@ jobs:
           SNYK_ORG: ${{ vars.SNYK_ORG }}
         run: |
           scanner="$RUNNER_TEMP/tools/node_modules/.bin/snyk"
-          org=()
-          if [[ -n "$SNYK_ORG" ]]; then org+=("--org=$SNYK_ORG"); fi
+          source ops/snyk-env.sh
           chmod +x mvnw
           failed=0
           "$scanner" test "${org[@]}" --file=pom.xml --severity-threshold=high || failed=1
@@ -148,8 +147,7 @@ jobs:
           SNYK_ORG: ${{ vars.SNYK_ORG }}
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         run: |
-          org=()
-          if [[ -n "$SNYK_ORG" ]]; then org+=("--org=$SNYK_ORG"); fi
+          source ops/snyk-env.sh
           for image in "$APP_IMAGE" "$FRONTEND_IMAGE"; do
             npx --yes snyk@1.1309.1 container test "$image" "${org[@]}" --severity-threshold=high
           done
