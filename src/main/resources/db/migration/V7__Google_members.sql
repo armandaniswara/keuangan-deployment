@@ -1,0 +1,9 @@
+CREATE TABLE google_members (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id),
+    subject VARCHAR(255) NOT NULL UNIQUE,
+    email VARCHAR(100) NOT NULL UNIQUE
+);
+CREATE TABLE kita_mail_log (
+    event_key VARCHAR(180) PRIMARY KEY,
+    sent_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

@@ -51,8 +51,8 @@ POSTGRES_USER=postgres
 POSTGRES_PASSWORD=password_yang_aman_dari_secrets
 SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/keuangan
 SPRING_DATASOURCE_USERNAME=postgres
-SPRING_DATASOURCE_PASSWORD=password_yang_aman_dari_secrets
-APP_JWT_SECRET=jwt_secret_yang_panjang_dan_aman_min_32_karakter
+SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD}
+APP_JWT_SECRET=${APP_JWT_SECRET}
 ```
 
 Lalu update `docker-compose.yml` di VPS untuk menggunakan file `.env`:

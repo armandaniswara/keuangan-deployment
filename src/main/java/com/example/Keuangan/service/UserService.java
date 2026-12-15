@@ -26,4 +26,8 @@ public class UserService {
     public boolean verifyLogin(String rawPassword, String encodePasswordFromDB){
         return passwordEncoder.matches(rawPassword, encodePasswordFromDB);
     }
+
+    public User findByUsername(String username) {
+        return userRepository.findByUsernameIgnoreCase(username).orElse(null);
+    }
 }

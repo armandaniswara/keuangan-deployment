@@ -1,149 +1,168 @@
-name: CI/CD Pipeline
-
+name: Verify and publish
 on:
   push:
-    branches: [main]
+    branches: [main, codex/security-hardening]
+  workflow_dispatch:
   pull_request:
     branches: [main]
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-  JAVA_VERSION: '25'
+permissions:
+  contents: read
 
 jobs:
-  build-and-test:
-    name: Build & Test
+  verify:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: keuangan
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-
+    timeout-minutes: 35
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up JDK ${{ env.JAVA_VERSION }}
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          java-version: ${{ env.JAVA_VERSION }}
-          distribution: 'temurin'
-          cache: 'maven'
-
-      - name: Make mvnw executable
-        run: chmod +x ./mvnw
-
-      - name: Build and test with Maven
-        run: ./mvnw clean verify
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check current tree and new commits for secrets
         env:
-          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/keuangan
-          SPRING_DATASOURCE_USERNAME: postgres
-          SPRING_DATASOURCE_PASSWORD: postgres
-
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$RUNNER_TEMP/gl.tgz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gl.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gl.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" dir --redact=100 .
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$BASE" =~ ^0+$ ]]; then
+            BASE=$(git merge-base HEAD origin/main || true)
+          fi
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            "$RUNNER_TEMP/gitleaks" git --redact=100 --log-opts="$BASE..HEAD" .
+          else
+            "$RUNNER_TEMP/gitleaks" git --redact=100 .
+          fi
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
-          name: app-jar
-          path: target/*.jar
-          retention-days: 1
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: bash mvnw -B -ntp clean verify
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - name: Scan packaged application before external analysis
+        run: |
+          curl -fsSL https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o "$RUNNER_TEMP/trivy.tgz"
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  $RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
+          mkdir "$RUNNER_TEMP/release-input"
+          cp target/keuangan-*.jar frontend/package-lock.json "$RUNNER_TEMP/release-input/"
+          "$RUNNER_TEMP/trivy" fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln "$RUNNER_TEMP/release-input"
+      - name: Require trusted scan context
+        if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')
+        run: |
+          echo "Review and rerun on a trusted internal branch before merge."
+          exit 1
+      - name: Check scanner configuration
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SNYK_ORG: ${{ vars.SNYK_ORG }}
+        run: |
+          missing=0
+          for key in SONAR_TOKEN SNYK_TOKEN SONAR_PROJECT_KEY SONAR_ORGANIZATION SNYK_ORG; do
+            [[ -n "${!key}" ]] || { echo "::error::Missing $key"; missing=1; }
+          done
+          exit "$missing"
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+        with:
+          args: >
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.sources=src/main/java,frontend/src
+            -Dsonar.java.binaries=target/classes
+            -Dsonar.tests=src/test/java
+            -Dsonar.qualitygate.wait=true
+      - run: npm install --prefix "$RUNNER_TEMP/tools" snyk@1.1309.1
+      - name: Scan dependencies
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+          SNYK_ORG: ${{ vars.SNYK_ORG }}
+        run: |
+          scanner="$RUNNER_TEMP/tools/node_modules/.bin/snyk"
+          chmod +x mvnw
+          "$scanner" test --org="$SNYK_ORG" --file=pom.xml --severity-threshold=high
+          cd frontend
+          "$scanner" test --org="$SNYK_ORG" --file=package.json --severity-threshold=high
 
-  docker-build-push:
-    name: Docker Build & Push
+  images:
+    needs: verify
     runs-on: ubuntu-latest
-    needs: build-and-test
-    if: github.event_name == 'push'
+    timeout-minutes: 40
     permissions:
       contents: read
       packages: write
-
+    env:
+      APP_IMAGE: ghcr.io/armandaniswara/keuangan-deployment/app:${{ github.sha }}
+      FRONTEND_IMAGE: ghcr.io/armandaniswara/keuangan-deployment/frontend:${{ github.sha }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Download build artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: app-jar
-          path: target/
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to Container Registry
-        uses: docker/login-action@v3
+          persist-credentials: false
+      - name: Build images
+        run: |
+          docker buildx build --load -t "$APP_IMAGE" .
+          docker buildx build --load --build-context finance=./frontend -t "$FRONTEND_IMAGE" docker/frontend
+      - name: Verify production stack with disposable data
+        env:
+          KITA_PUBLIC_URL: https://kita.example
+          KITA_OWNER_EMAIL: owner@example.invalid
+          KITA_PARTNER_EMAIL: partner@example.invalid
+        run: |
+          export POSTGRES_PASSWORD APP_JWT_SECRET
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          APP_JWT_SECRET=$(openssl rand -hex 48)
+          docker compose -f compose.prod.yml up --no-build -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:5173/login >/dev/null
+          curl -fsS http://127.0.0.1:5173/api/v1/auth/google/config | jq -e '.clientId == ""'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:5173/api/v1/auth/login)" = 403
+      - name: Snyk container scan
+        env:
+          SNYK_ORG: ${{ vars.SNYK_ORG }}
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          for image in "$APP_IMAGE" "$FRONTEND_IMAGE"; do
+            npx --yes snyk@1.1309.1 container test "$image" --org="$SNYK_ORG" --severity-threshold=high
+          done
+      - name: Trivy image scan
+        run: |
+          curl -fsSL https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o "$RUNNER_TEMP/trivy.tgz"
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  $RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
+          for image in "$APP_IMAGE" "$FRONTEND_IMAGE" postgres:16 redis:7-alpine; do
+            "$RUNNER_TEMP/trivy" image --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,secret "$image"
+          done
+      - name: Publish verified pair
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          for image in "$APP_IMAGE" "$FRONTEND_IMAGE"; do
+            docker push "$image"
+            docker inspect --format '{{index .RepoDigests 0}}' "$image" >> release.txt
+          done
+          for image in postgres:16 redis:7-alpine; do
+            docker inspect --format '{{index .RepoDigests 0}}' "$image" | sed 's|^docker.io/library/||' >> release.txt
+          done
+          sha256sum compose.prod.yml | cut -d' ' -f1 >> release.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata for Docker
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=ref,event=branch
-            type=sha,prefix=
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  deploy:
-    name: Deploy to VPS
-    runs-on: ubuntu-latest
-    needs: docker-build-push
-    if: github.event_name == 'push'
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT }}
-          script: |
-            cd ${{ secrets.VPS_DEPLOY_PATH }}
-            
-            # Login to registry
-            echo "${{ secrets.GHCR_TOKEN }}" | docker login ${{ env.REGISTRY }} -u ${{ github.actor }} --password-stdin
-            
-            # Pull latest image
-            docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-            
-            # Stop and remove old container
-            docker compose down --remove-orphans
-            
-            # Start new container
-            docker compose up -d
-            
-            # Clean up old images
-            docker image prune -f
+          name: release-${{ github.sha }}
+          path: release.txt
+          if-no-files-found: error
+          retention-days: 30

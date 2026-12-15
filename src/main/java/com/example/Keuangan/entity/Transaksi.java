@@ -1,50 +1,78 @@
 package com.example.Keuangan.entity;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Getter
 @Setter
+@Builder
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
+@Table(name = "transaksi", indexes = {
+	@Index(name = "idx_transaksi_user_id", columnList = "user_id"),
+	@Index(name = "idx_transaksi_user_tanggal", columnList = "user_id, tanggal")
+})
 public class Transaksi {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	private Long id;
 
-    @NotNull
-    @JsonProperty("date")
-    private LocalDate tanggal;
+	@ManyToOne(fetch = FetchType.LAZY, optional = false)
+	@JoinColumn(name = "user_id", nullable = false,
+			foreignKey = @ForeignKey(name = "fk_transaksi_user"))
+	@JsonIgnore
+	private User user;
 
-    @NotNull
-    @Enumerated(EnumType.STRING)
-    @JsonProperty("type")
-    private JenisTransaksi jenis;
+	@NotNull
+	private LocalDate tanggal;
 
-    @NotBlank
-    @JsonProperty("category")
-    private String kategori;
+	@NotNull
+	@Enumerated(EnumType.STRING)
+	private JenisTransaksi jenis;
 
-    @JsonProperty("title")
-    private String deskripsi;
+	private String kategori;
 
-    @NotNull
-    @Positive
-    @JsonProperty("amount")
-    @Column
-    private BigDecimal jumlah;
+	@Column(name = "kategori_id")
+	private Long kategoriId;
 
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "kategori_id", insertable = false, updatable = false)
+	@JsonIgnore
+	private Kategori masterKategori;
 
+	private String deskripsi;
+
+	@NotNull
+	@Positive
+	private BigDecimal jumlah;
+
+	@Column(name = "created_at", nullable = false, updatable = false)
+	private LocalDateTime createdAt;
+
+	@Column(name = "updated_at")
+	private LocalDateTime updatedAt;
+
+	@PrePersist
+	protected void onCreate() {
+		createdAt = LocalDateTime.now();
+		updatedAt = LocalDateTime.now();
+	}
+
+	@PreUpdate
+	protected void onUpdate() {
+		updatedAt = LocalDateTime.now();
+	}
 }

@@ -1,0 +1,16 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "spring-plaintext"
+description = "Literal credential in runtime properties"
+path = '''(^|/)application[^/]*\.properties$'''
+regex = '''(?im)^\s*(?:spring\.datasource\.password|app\.jwt\.secret|kita\.mail\.(?:client-secret|refresh-token))\s*[:=][ \t]*([^$\s][^\r\n]*)'''
+secretGroup = 1
+
+[[rules]]
+id = "compose-plaintext"
+description = "Literal credential in a Compose manifest"
+path = '''(?i)(^|/)(docker-)?compose[^/]*\.ya?ml$'''
+regex = '''(?im)^[ \t]*(?:-\s*)?(?:POSTGRES_PASSWORD|SPRING_DATASOURCE_PASSWORD|APP_JWT_SECRET|KITA_MAIL_CLIENT_SECRET|KITA_MAIL_REFRESH_TOKEN)[ \t]*[:=][ \t]*["']?([^$\s"'#][^\r\n]*)'''
+secretGroup = 1

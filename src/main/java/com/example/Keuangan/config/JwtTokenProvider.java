@@ -31,7 +31,10 @@ public class JwtTokenProvider {
         Date expiry = new Date(now.getTime() + jwtProperties.getExpirationMs());
 
         return Jwts.builder()
+                .id(java.util.UUID.randomUUID().toString())
+                .claim("use", "access")
                 .subject(user.getUsername())
+                .claim("provider", "google")
                 .claim("id", user.getId())
                 .issuedAt(now)
                 .expiration(expiry)
@@ -44,12 +47,23 @@ public class JwtTokenProvider {
         Date expiry = new Date(now.getTime() + jwtProperties.getRefreshExpirationMs());
 
         return Jwts.builder()
+                .id(java.util.UUID.randomUUID().toString())
+                .claim("use", "refresh")
                 .subject(user.getUsername())
+                .claim("provider", "google")
                 .claim("id", user.getId())
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(getSignInKey())
                 .compact();
+    }
+
+    public long getAccessTokenExpirationMs() {
+        return jwtProperties.getExpirationMs();
+    }
+
+    public long getRefreshTokenExpirationMs() {
+        return jwtProperties.getRefreshExpirationMs();
     }
 
     public String getUsernameFromToken(String token) {
@@ -80,18 +94,27 @@ public class JwtTokenProvider {
 
     public boolean isTokenExpired(String token) {
         final Date expiration = getExpirationDateFromToken(token);
-        return expiration.before(new Date());
+        return !expiration.after(new Date());
     }
 
     public boolean validateToken(String token, User user) {
         final String username = getUsernameFromToken(token);
-        return username.equals(user.getUsername()) && !isTokenExpired(token);
+        return username.equals(user.getUsername()) && validateToken(token);
     }
 
     public boolean validateToken(String token) {
+        return validFor(token, "access");
+    }
+
+    public boolean validateRefreshToken(String token) {
+        return validFor(token, "refresh");
+    }
+
+    private boolean validFor(String token, String use) {
         try {
-            getAllClaims(token);
-            return !isTokenExpired(token);
+            Claims claims = getAllClaims(token);
+            return "google".equals(claims.get("provider")) && use.equals(claims.get("use"))
+                    && claims.getExpiration().after(new Date());
         } catch (Exception e) {
             return false;
         }

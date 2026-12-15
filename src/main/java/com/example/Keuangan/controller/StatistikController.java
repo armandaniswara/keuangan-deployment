@@ -32,8 +32,9 @@ public class StatistikController {
     }
 
     @GetMapping("/bulanan")
-    public StatistikService.Bulanan bulanan (@RequestParam(defaultValue = "6") int jumlah){
-        int batas = Math.max(1, Math.min(jumlah, 24));
+    public StatistikService.Bulanan bulanan (@RequestParam(defaultValue = "6") int jumlah,
+                                              @RequestParam(required = false) Integer jumlahBulan){
+        int batas = Math.max(1, Math.min(jumlahBulan != null ? jumlahBulan : jumlah, 24));
         return service.bulanan(batas);
     }
 

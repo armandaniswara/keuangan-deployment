@@ -183,7 +183,7 @@ public class DataSeeder {
 # PostgreSQL
 spring.datasource.url=jdbc:postgresql://localhost:5432/keuangan
 spring.datasource.username=postgres
-spring.datasource.password=postgres
+spring.datasource.password=${DB_PASSWORD}
 spring.datasource.driver-class-name=org.postgresql.Driver
 
 # Connection Pool (HikariCP - default)
@@ -206,7 +206,7 @@ spring.jpa.open-in-view=false
 spring.datasource.url=jdbc:h2:mem:keuangan
 spring.datasource.driver-class-name=org.h2.Driver
 spring.datasource.username=sa
-spring.datasource.password=
+spring.datasource.password=${DB_PASSWORD}
 spring.h2.console.enabled=true
 spring.h2.console.path=/h2-console
 

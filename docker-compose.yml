@@ -1,22 +1,73 @@
-version: '3.8'
-
 services:
-  postgres:
-    image: postgres:16
-    container_name: keuangan-postgres
-    environment:
-      POSTGRES_DB: keuangan
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: Kmzwa8awa
+  frontend:
+    build:
+      context: ./docker/frontend
+      additional_contexts:
+        finance: ${FRONTEND_DIR:-../../Tampilaln/finance-app}
     ports:
-      - "5433:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      app:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/login"]
       interval: 10s
       timeout: 5s
       retries: 5
 
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:${APP_PORT:-8081}:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/keuangan
+      SPRING_DATASOURCE_USERNAME: keuangan
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_JPA_SHOW_SQL: "false"
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in .env}
+      APP_ALLOWED_ORIGINS: http://localhost:${FRONTEND_PORT:-5173},http://127.0.0.1:${FRONTEND_PORT:-5173}
+      TZ: Asia/Jakarta
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+  postgres:
+    image: postgres:16
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
+    environment:
+      POSTGRES_DB: keuangan
+      POSTGRES_USER: keuangan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg16_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "keuangan", "-d", "keuangan"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
-  postgres_data:
+  pg16_data:
+  redis_data:

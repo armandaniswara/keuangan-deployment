@@ -1,0 +1,80 @@
+services:
+  frontend:
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    image: ${FRONTEND_IMAGE:?missing frontend digest}
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    image: ${APP_IMAGE:?missing app digest}
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/keuangan
+      SPRING_DATASOURCE_USERNAME: keuangan
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_JPA_SHOW_SQL: "false"
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in .env}
+      SPRING_PROFILES_ACTIVE: prod
+      KITA_PUBLIC_URL: ${KITA_PUBLIC_URL:?missing HTTPS origin}
+      KITA_OWNER_EMAIL: ${KITA_OWNER_EMAIL:?missing owner}
+      KITA_PARTNER_EMAIL: ${KITA_PARTNER_EMAIL:?missing partner}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      KITA_MAIL_ENABLED: "false"
+      KITA_MAIL_INVITES: "false"
+      TZ: Asia/Jakarta
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+  postgres:
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    image: ${POSTGRES_IMAGE:-postgres:16}
+    environment:
+      POSTGRES_DB: keuangan
+      POSTGRES_USER: keuangan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg16_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "keuangan", "-d", "keuangan"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pg16_data:
+  redis_data:

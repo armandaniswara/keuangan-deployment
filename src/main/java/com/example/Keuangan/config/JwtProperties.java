@@ -7,7 +7,14 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "app.jwt")
 public class JwtProperties {
 
-    private String secret = "defaultSecretKeyForDevelopmentOnlyMustBeChangedInProduction32CharsMin";
+    private String secret;
+
+    @jakarta.annotation.PostConstruct
+    void validateSecret() {
+        if (secret == null || secret.isBlank() || secret.length() < 32 || secret.contains("${")) {
+            throw new IllegalStateException("APP_JWT_SECRET harus berisi minimal 32 karakter acak");
+        }
+    }
     private long expirationMs = 86400000; // 24 hours
     private long refreshExpirationMs = 604800000; // 7 days
 

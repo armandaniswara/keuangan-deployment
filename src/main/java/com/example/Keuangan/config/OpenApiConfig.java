@@ -3,6 +3,9 @@ package com.example.Keuangan.config;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Contact;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
+import io.swagger.v3.oas.models.Components;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -18,6 +21,13 @@ public class OpenApiConfig {
                         .description("API untuk manajemen keuangan pribadi")
                         .contact(new Contact()
                                 .name("Tim Keuangan")
-                                .email("dev@contoh.com")));
+                                .email("dev@contoh.com")))
+                .components(new Components()
+                        .addSecuritySchemes("bearerAuth", new SecurityScheme()
+                                .type(SecurityScheme.Type.HTTP)
+                                .scheme("bearer")
+                                .bearerFormat("JWT")
+                                .description("Masukkan JWT token (tanpa 'Bearer ' prefix)")))
+                .addSecurityItem(new SecurityRequirement().addList("bearerAuth"));
     }
 }

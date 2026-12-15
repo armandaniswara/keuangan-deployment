@@ -31,3 +31,27 @@ build/
 
 ### VS Code ###
 .vscode/
+
+.env
+/backups/
+/kita-local.properties
+
+.env.*
+!.env.example
+*.log
+*.dump
+*.pem
+*.key
+*.p12
+*.jks
+*.zip
+/test.json
+node_modules/
+dist/
+*.local
+**/application-local.properties
+/.tools/
+*.age
+/active.env
+/previous.env
+/candidate.env
