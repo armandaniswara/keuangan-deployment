@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-cd /opt/keuangan
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 mkdir -p backups
 dest="backups/keuangan-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
 tmp=$(mktemp backups/.backup-XXXXXXXX)

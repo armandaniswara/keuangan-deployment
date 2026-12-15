@@ -2,7 +2,11 @@
 # Install as a root-owned forced command via a narrowly scoped sudo rule.
 set -euo pipefail
 umask 077
-cd /opt/keuangan
+# Never let SSH input select an arbitrary directory for a privileged Compose run.
+install_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+IFS= read -r app_dir
+[[ "$app_dir" == "$install_dir" ]] || { echo "VPS_APP_DIR does not match this installation" >&2; exit 1; }
+cd -- "$app_dir"
 exec 9>.release.lock
 flock -n 9
 read -r app
