@@ -1,6 +1,8 @@
 package com.example.Keuangan;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.security.test.context.support.WithMockUser;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -47,5 +49,17 @@ class SecurityBoundaryTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/auth/google").contentType("text/plain").content("{}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "admin")
+    void signedInMembersCannotManageAccountsOrUseLegacyRoutes() throws Exception {
+        for (String route : new String[]{"auth/login", "auth/register", "kita/join", "users"}) {
+            mvc.perform(post("/api/v1/" + route).with(csrf())).andExpect(status().isForbidden());
+        }
+        for (String route : new String[]{"users", "users/1", "transaksi/debug"}) {
+            mvc.perform(get("/api/v1/" + route)).andExpect(status().isForbidden());
+        }
+        mvc.perform(delete("/api/v1/users/1").with(csrf())).andExpect(status().isForbidden());
     }
 }

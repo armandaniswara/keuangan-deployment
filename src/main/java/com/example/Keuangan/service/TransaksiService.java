@@ -15,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -25,18 +24,6 @@ public class TransaksiService {
     private final TransaksiRepository transaksiRepository;
     private final CurrentUser currentUser;
     private final KategoriService kategoriService;
-
-    public Map<String, Object> debugCurrentUser() {
-        com.example.Keuangan.entity.User user = currentUser.getUser();
-        Long userId = currentUser.getUserId();
-        boolean isAuth = currentUser.isAuthenticated();
-        return Map.of(
-                "serviceCurrentUserId", System.identityHashCode(currentUser),
-                "serviceCurrentUserUser", user != null ? user.getUsername() : "null",
-                "serviceCurrentUserIdVal", userId,
-                "serviceCurrentUserIsAuth", isAuth
-        );
-    }
 
     private Long getCurrentUserId() {
         Long userId = currentUser.getUserId();

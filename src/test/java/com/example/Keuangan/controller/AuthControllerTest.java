@@ -1,12 +1,8 @@
 package com.example.Keuangan.controller;
 
-import com.example.Keuangan.dto.AuthRequest;
-import com.example.Keuangan.dto.AuthResponse;
-import com.example.Keuangan.dto.LoginRequest;
 import com.example.Keuangan.entity.User;
 import com.example.Keuangan.repository.UserRepository;
 import com.example.Keuangan.service.TokenBlacklistService;
-import com.example.Keuangan.service.UserService;
 import com.example.Keuangan.config.JwtTokenProvider;
 import com.example.Keuangan.config.JwtProperties;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,8 +10,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.http.MediaType;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Optional;
@@ -40,12 +34,6 @@ class AuthControllerTest {
     UserRepository userRepository;
 
     @MockitoBean
-    UserService userService;
-
-    @MockitoBean
-    PasswordEncoder passwordEncoder;
-
-    @MockitoBean
     JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
@@ -67,45 +55,6 @@ class AuthControllerTest {
         when(jwtProperties.getExpirationMs()).thenReturn(3600000L);
         when(jwtProperties.getRefreshExpirationMs()).thenReturn(86400000L);
         when(jwtTokenProvider.getAccessTokenExpirationMs()).thenReturn(3600000L);
-    }
-
-    @Test
-    void register_shouldReturnOk() throws Exception {
-        when(userRepository.existsByUsernameIgnoreCase("testuser")).thenReturn(false);
-        when(userRepository.existsByEmailIgnoreCase("test@example.com")).thenReturn(false);
-        when(userService.register(any(User.class))).thenReturn(testUser);
-        when(jwtTokenProvider.generateToken(testUser)).thenReturn("access-token");
-        when(jwtTokenProvider.generateRefreshToken(testUser)).thenReturn("refresh-token");
-
-        mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"username":"testuser","email":"test@example.com","password":"password"}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").value("access-token"))
-                .andExpect(jsonPath("$.refreshToken").value("refresh-token"))
-                .andExpect(jsonPath("$.id").value(1))
-                .andExpect(jsonPath("$.username").value("testuser"));
-    }
-
-    @Test
-    void login_shouldReturnOk() throws Exception {
-        when(userRepository.findActiveMember("testuser")).thenReturn(Optional.of(testUser));
-        when(userService.verifyLogin("password", "hashedPassword")).thenReturn(true);
-        when(jwtTokenProvider.generateToken(testUser)).thenReturn("access-token");
-        when(jwtTokenProvider.generateRefreshToken(testUser)).thenReturn("refresh-token");
-
-        mockMvc.perform(post("/api/v1/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"username":"testuser","password":"password"}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").value("access-token"))
-                .andExpect(jsonPath("$.refreshToken").value("refresh-token"))
-                .andExpect(jsonPath("$.id").value(1))
-                .andExpect(jsonPath("$.username").value("testuser"));
     }
 
     @Test

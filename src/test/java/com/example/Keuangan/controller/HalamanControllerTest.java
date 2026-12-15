@@ -32,9 +32,6 @@ class HalamanControllerTest {
     @MockitoBean
     com.example.Keuangan.repository.UserRepository userRepository;
 
-    @MockitoBean
-    com.example.Keuangan.service.UserService userService;
-
     @Test
     void dashboard_shouldReturnDashboardView() throws Exception {
         mockMvc.perform(get("/"))

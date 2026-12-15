@@ -61,14 +61,3 @@ export interface AuthResponse {
   id: number;
   username: string;
 }
-
-export interface AuthState {
-  user: User | null;
-  token: string | null;
-  isAuthenticated: boolean;
-}
-
-export interface ApiResponse<T> {
-  data: T;
-  message?: string;
-}

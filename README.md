@@ -16,6 +16,10 @@ Untuk mencoba fitur pasangan tanpa Docker, jalankan kelas `KitaPreview` di
 Server hanya mendengarkan di `127.0.0.1:8092`. Database H2 dan daftar token
 yang dicabut disimpan di memori dan dihapus saat server dihentikan.
 
+Profil demo aktif di KitaPreview. Aplikasi biasa tidak mengisi transaksi contoh.
+Untuk memeriksa frontend dari folder `frontend/` dengan Node.js 24 atau lebih baru,
+jalankan `npm ci`, `npm test` dan `npm run build`.
+
 Di PowerShell dari folder frontend, jalankan
 
 ```powershell
@@ -57,7 +61,7 @@ bulan sebelumnya. Server harus aktif pada hari pengiriman. Undangan memerlukan
 Gunakan Docker Desktop dengan Linux containers atau Docker Engine dengan Compose v2.
 Docker membangun backend dan frontend dari kode sumber. Gunakan Compose v2.17+
 atau versi lebih baru yang mendukung `additional_contexts`. Folder frontend bawaan
-adalah `../../Tampilaln/finance-app` relatif terhadap file Compose. Jika lokasinya
+adalah `./frontend` relatif terhadap file Compose. Jika lokasinya
 berbeda, isi `FRONTEND_DIR` di `.env` dengan jalur ke folder yang berisi `package-lock.json`.
 
 Untuk salinan proyek baru tanpa file `.env`, jalankan di PowerShell dari folder proyek.

@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class KitaPreview {
     public static void main(String[] args) {
         new SpringApplication(KeuanganApplication.class, KitaPreview.class).run(
-            "--server.address=127.0.0.1", "--server.port=8092",
+            "--spring.profiles.active=demo", "--server.address=127.0.0.1", "--server.port=8092",
             "--spring.datasource.url=jdbc:h2:mem:kita;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
             "--spring.datasource.driver-class-name=org.h2.Driver","--spring.datasource.username=sa",
             "--spring.datasource.password=", "--spring.flyway.enabled=false",

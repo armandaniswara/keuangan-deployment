@@ -1,7 +1,23 @@
+import { accessKey, clearSession, saveSession } from './session';
 import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import type { Kategori, Transaction, Ringkasan, KategoriTotal, Bulanan, User, TransactionFormData, AuthResponse } from '@/types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+interface BackendTransaction {
+  id: number;
+  tanggal: string;
+  jenis: Transaction['type'];
+  kategoriId: number | null;
+  kategori: string | null;
+  deskripsi: string | null;
+  jumlah: number;
+}
+
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  const message = axios.isAxiosError(error) ? error.response?.data?.message : undefined;
+  return typeof message === 'string' && message.trim() ? message : fallback;
+}
 
 class ApiService {
   private client: AxiosInstance;
@@ -22,8 +38,8 @@ class ApiService {
     // Request interceptor - add JWT Bearer token
     this.client.interceptors.request.use(
       (config: InternalAxiosRequestConfig) => {
-        const token = localStorage.getItem('access_token');
-        if (token && config.headers && config.url !== '/auth/refresh' && !config.url?.startsWith('/auth/google')) {
+        const token = localStorage.getItem(accessKey);
+        if (token && config.headers && !config.url?.startsWith('/auth/google')) {
           config.headers.Authorization = `Bearer ${token}`;
         }
         return config;
@@ -35,11 +51,10 @@ class ApiService {
     this.client.interceptors.response.use(
       (response) => response,
       (error: AxiosError) => {
-        if (error.response?.status === 401 && !error.config?.url?.startsWith('/auth/google')) {
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('refresh_token');
-          localStorage.removeItem('auth_user');
-          window.location.href = '/login';
+        const token = localStorage.getItem(accessKey);
+        if (error.response?.status === 401 && token && error.config?.headers.Authorization === 'Bearer ' + token) {
+          clearSession();
+          window.location.replace('/login');
         }
         return Promise.reject(error);
       }
@@ -53,11 +68,7 @@ class ApiService {
 
   async login(credential: string): Promise<User> {
     const response = await this.client.post<AuthResponse>('/auth/google', { credential });
-    const { token, refreshToken, id, username: userName } = response.data;
-    localStorage.setItem('access_token', token);
-    localStorage.setItem('refresh_token', refreshToken);
-    localStorage.setItem('auth_user', JSON.stringify({ id, username: userName }));
-    return { id, username: userName };
+    return saveSession(response.data);
   }
 
   async kita<T>(path = '', method = 'GET', data?: unknown): Promise<T> {
@@ -67,44 +78,11 @@ class ApiService {
   async logout(): Promise<void> {
     try {
       await this.client.post('/auth/logout');
-    } finally {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('auth_user');
-    }
-  }
-
-  async refreshToken(): Promise<string | null> {
-    const refreshToken = localStorage.getItem('refresh_token');
-    if (!refreshToken) return null;
-    try {
-      const response = await this.client.post<AuthResponse>('/auth/refresh', null, { headers: { Authorization: `Bearer ${refreshToken}` } });
-      const { token, refreshToken: newRefreshToken } = response.data;
-      localStorage.setItem('access_token', token);
-      localStorage.setItem('refresh_token', newRefreshToken);
-      return token;
     } catch {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('auth_user');
-      return null;
+      // Logout still clears this browser's session if the request fails.
+    } finally {
+      clearSession();
     }
-  }
-
-  getCurrentUser(): User | null {
-    const userStr = localStorage.getItem('auth_user');
-    if (userStr) {
-      return JSON.parse(userStr);
-    }
-    return null;
-  }
-
-  isAuthenticated(): boolean {
-    return !!localStorage.getItem('access_token');
-  }
-
-  getAccessToken(): string | null {
-    return localStorage.getItem('access_token');
   }
 
   // Transform frontend data to match backend field names (Indonesian)
@@ -119,14 +97,14 @@ class ApiService {
   }
 
   // Transform backend response to frontend Transaction type
-  private fromBackendTransaction(backendTx: any): Transaction {
+  private fromBackendTransaction(backendTx: BackendTransaction): Transaction {
     return {
       id: backendTx.id,
       title: backendTx.deskripsi || '',
       amount: backendTx.jumlah,
       type: backendTx.jenis,
       categoryId: backendTx.kategoriId,
-      category: backendTx.kategori,
+      category: backendTx.kategori ?? '',
       description: backendTx.deskripsi || '',
       date: backendTx.tanggal
     };
@@ -141,7 +119,7 @@ class ApiService {
     // Filter the complete user history, including archived categories on older pages.
     const rows: Transaction[] = [];
     for (let page = 0; ; page++) {
-      const { data } = await this.client.get<{ content: any[]; totalPages: number }>('/transaksi', {
+      const { data } = await this.client.get<{ content: BackendTransaction[]; totalPages: number }>('/transaksi', {
         params: { page, size: 200 }
       });
       rows.push(...data.content.map(this.fromBackendTransaction));
@@ -150,17 +128,17 @@ class ApiService {
   }
 
   async getTransaction(id: number): Promise<Transaction> {
-    const response = await this.client.get<any>(`/transaksi/${id}`);
+    const response = await this.client.get<BackendTransaction>(`/transaksi/${id}`);
     return this.fromBackendTransaction(response.data);
   }
 
   async createTransaction(data: TransactionFormData): Promise<Transaction> {
-    const response = await this.client.post<any>('/transaksi', this.toBackendTransaction(data));
+    const response = await this.client.post<BackendTransaction>('/transaksi', this.toBackendTransaction(data));
     return this.fromBackendTransaction(response.data);
   }
 
   async updateTransaction(id: number, data: TransactionFormData): Promise<Transaction> {
-    const response = await this.client.put<any>(`/transaksi/${id}`, this.toBackendTransaction(data));
+    const response = await this.client.put<BackendTransaction>(`/transaksi/${id}`, this.toBackendTransaction(data));
     return this.fromBackendTransaction(response.data);
   }
 
@@ -214,16 +192,6 @@ class ApiService {
       params: { jumlah }
     });
     return response.data;
-  }
-
-  // Health check
-  async healthCheck(): Promise<boolean> {
-    try {
-      await this.client.get('/actuator/health', { baseURL: API_BASE_URL.replace('/api/v1', '') });
-      return true;
-    } catch {
-      return false;
-    }
   }
 }
 

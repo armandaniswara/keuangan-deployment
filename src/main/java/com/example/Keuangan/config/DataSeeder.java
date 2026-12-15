@@ -9,7 +9,6 @@ import com.example.Keuangan.repository.KategoriRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -22,7 +21,8 @@ import java.util.List;
 public class DataSeeder {
 
     @Bean
-    CommandLineRunner initUser(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    @org.springframework.core.annotation.Order(1)
+    CommandLineRunner initUser(UserRepository userRepository) {
         return args -> {
             if (!userRepository.existsByUsernameIgnoreCase("admin")) {
                 User user = new User();
@@ -35,7 +35,7 @@ public class DataSeeder {
     }
 
     @Bean
-    @org.springframework.context.annotation.Profile("!prod")
+    @org.springframework.context.annotation.Profile("demo & !prod")
     CommandLineRunner isiDataContoh(TransaksiRepository repository, UserRepository userRepository,
                                     KategoriRepository categories) {
         return args -> {

@@ -3,7 +3,7 @@ services:
     build:
       context: ./docker/frontend
       additional_contexts:
-        finance: ${FRONTEND_DIR:-../../Tampilaln/finance-app}
+        finance: ${FRONTEND_DIR:-./frontend}
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
     depends_on:

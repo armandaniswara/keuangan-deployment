@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { apiErrorMessage } from '@/services/api';
 import { categoryIcon } from './categoryIcons';
 import { ref } from 'vue';
 import { PencilSquareIcon, TrashIcon, InboxIcon } from '@heroicons/vue/24/outline';
@@ -27,8 +28,8 @@ const confirmDelete = async () => {
       emit('delete', id);
       isDeleteModal.value = false;
       deleteId.value = null;
-    } catch (err: any) {
-      alert(err.message || 'Gagal menghapus transaksi');
+    } catch (err) {
+      alert(apiErrorMessage(err, 'Gagal menghapus transaksi'));
     }
   }
 };

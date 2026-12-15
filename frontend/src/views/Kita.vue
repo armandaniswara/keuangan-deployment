@@ -2,7 +2,7 @@
 import PeriodSummary from '@/components/charts/PeriodSummary.vue';
 import { computed, ref, onMounted, onUnmounted } from 'vue';
 import { HeartIcon, PlusIcon, Cog6ToothIcon, ArrowPathIcon } from '@heroicons/vue/24/outline';
-import { api } from '@/services/api';
+import { api, apiErrorMessage } from '@/services/api';
 import { formatCurrency as money } from '@/utils/format';
 import Modal from '@/components/ui/Modal.vue';
 import Button from '@/components/ui/Button.vue';
@@ -81,7 +81,7 @@ async function run(task:()=>Promise<void>) {
   busy.value=true;
   error.value='';
   try { await task(); }
-  catch(e:any) { error.value=e.response?.data?.message || 'Gagal memuat atau menyimpan data. Coba lagi.'; }
+  catch (e) { error.value=apiErrorMessage(e, 'Gagal memuat atau menyimpan data. Coba lagi.'); }
   finally { busy.value=false; }
 }
 async function invite() {

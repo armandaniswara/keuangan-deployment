@@ -12,7 +12,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
@@ -54,9 +53,6 @@ class TransaksiControllerTest {
 
     @MockitoBean
     com.example.Keuangan.repository.UserRepository userRepository;
-
-    @MockitoBean
-    com.example.Keuangan.service.UserService userService;
 
     @MockitoBean
     com.example.Keuangan.service.StatistikService statistikService;

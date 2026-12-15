@@ -51,7 +51,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: bash mvnw -B -ntp clean verify
-      - run: npm ci && npm run build
+      - run: npm ci && npm test && npm run build
         working-directory: frontend
       - name: Scan packaged application before external analysis
         run: |

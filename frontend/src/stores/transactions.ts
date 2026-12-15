@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import type { Kategori, Transaction, TransactionFormData, Ringkasan, KategoriTotal, Bulanan } from '@/types';
-import { api } from '@/services/api';
+import { api, apiErrorMessage } from '@/services/api';
 
 export const useTransactionStore = defineStore('transactions', {
   state: () => ({
@@ -49,8 +49,8 @@ export const useTransactionStore = defineStore('transactions', {
       this.error = null;
       try {
         this.transactions = await api.getTransactions();
-      } catch (err: any) {
-        this.error = err.message || 'Gagal memuat transaksi';
+      } catch (err) {
+        this.error = apiErrorMessage(err, 'Gagal memuat transaksi');
         throw err;
       } finally {
         this.loading = false;

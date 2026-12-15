@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import PeriodSummary from '@/components/charts/PeriodSummary.vue';
 import { onMounted, ref, computed, watch } from 'vue';
-import { useRouter } from 'vue-router';
 import { useTransactionStore } from '@/stores/transactions';
 import { useAuthStore } from '@/stores/auth';
-import { api } from '@/services/api';
+import { api, apiErrorMessage } from '@/services/api';
 import { FinanceCharts } from '@/components/charts';
 import { TransactionTable } from '@/components/transactions';
 import { TransactionForm } from '@/components/transactions';
@@ -44,7 +43,6 @@ function navigate(index:number) {
   if (index >= 0) roomIndex.value = index;
   window.scrollTo(0,0);
 }
-const router = useRouter();
 const store = useTransactionStore();
 const auth = useAuthStore();
 
@@ -109,8 +107,8 @@ async function fetchAllData() {
       store.fetchTransactions(),
       store.fetchStats(selectedMonth.value || undefined),
     ]);
-  } catch (err: any) {
-    errorMessage.value = err.message || 'Gagal memuat data transaksi';
+  } catch (err) {
+    errorMessage.value = apiErrorMessage(err, 'Gagal memuat data transaksi');
     showError.value = true;
   } finally {
     loading.value = false;
@@ -138,8 +136,8 @@ async function handleFormSubmit(data: TransactionFormData) {
     }
     showForm.value = false;
     await fetchAllData();
-  } catch (err: any) {
-    saveError.value = err.response?.data?.message || 'Transaksi gagal disimpan.';
+  } catch (err) {
+    saveError.value = apiErrorMessage(err, 'Transaksi gagal disimpan.');
   } finally {
     submitting.value = false;
   }
@@ -153,18 +151,9 @@ function openAddForm() {
 
 async function handleLogout() {
   await auth.logout();
-  router.push('/login');
 }
 
-onMounted(() => {
-  auth.restoreSession();
-  if (!auth.isLoggedIn) {
-    router.push('/login');
-    return;
-  }
-  fetchAllData();
-
-});
+onMounted(fetchAllData);
 
 watch(selectedMonth, () => {
   store.fetchStats(selectedMonth.value || undefined);

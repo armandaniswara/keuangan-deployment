@@ -3,7 +3,6 @@ package com.example.Keuangan.controller;
 import com.example.Keuangan.dto.KategoriTotal;
 import com.example.Keuangan.entity.JenisTransaksi;
 import com.example.Keuangan.entity.Transaksi;
-import com.example.Keuangan.security.CurrentUser;
 import com.example.Keuangan.service.StatistikService;
 import com.example.Keuangan.service.TransaksiService;
 import jakarta.validation.Valid;
@@ -16,15 +15,11 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/transaksi")
@@ -33,40 +28,11 @@ public class TransaksiController {
 
     private final TransaksiService transaksiService;
     private final StatistikService statistikService;
-    private final CurrentUser currentUser;
 
     @GetMapping
     public ResponseEntity<Page<Transaksi>> getAll(
             @PageableDefault(size = 20, sort = "tanggal") Pageable pageable) {
         return ResponseEntity.ok(transaksiService.getAllTransaksi(pageable));
-    }
-
-    @GetMapping("/debug")
-    public ResponseEntity<Map<String, Object>> debug() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean hasAuth = auth != null && auth.isAuthenticated();
-        Object principal = hasAuth ? auth.getPrincipal() : null;
-        String principalType = principal != null ? principal.getClass().getName() : "null";
-        String username = hasAuth ? auth.getName() : "null";
-
-        com.example.Keuangan.entity.User user = currentUser.getUser();
-        Long userId = currentUser.getUserId();
-        boolean isAuth = currentUser.isAuthenticated();
-
-        Map<String, Object> serviceDebug = transaksiService.debugCurrentUser();
-
-        return ResponseEntity.ok(Map.of(
-                "controllerHasAuth", hasAuth,
-                "controllerPrincipalType", principalType,
-                "controllerUsername", username,
-                "controllerCurrentUserUser", user != null ? user.getUsername() : "null",
-                "controllerCurrentUserId", userId,
-                "controllerCurrentUserIsAuth", isAuth,
-                "serviceCurrentUserId", serviceDebug.get("serviceCurrentUserId"),
-                "serviceCurrentUserUser", serviceDebug.get("serviceCurrentUserUser"),
-                "serviceCurrentUserIdVal", serviceDebug.get("serviceCurrentUserIdVal"),
-                "serviceCurrentUserIsAuth", serviceDebug.get("serviceCurrentUserIsAuth")
-        ));
     }
 
     @GetMapping("/terbaru")
