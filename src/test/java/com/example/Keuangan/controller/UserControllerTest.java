@@ -113,11 +113,12 @@ class UserControllerTest {
         mockMvc.perform(post("/api/v1/users")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username":"newuser","email":"newuser@example.com","password":"password"}
+                                {"id":999,"createdAt":"2026-01-01T00:00:00","isActive":false,"username":"newuser","email":"newuser@example.com","password":"password"}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.password").doesNotExist())
                 .andExpect(jsonPath("$.username").value("newuser"));
+        verify(userService).register(argThat(u -> u.getId() == null && u.isEnabled() && u.getCreatedAt() == null));
     }
 
     @Test

@@ -7,6 +7,8 @@ import com.example.Keuangan.security.CurrentUser;
 import com.example.Keuangan.service.StatistikService;
 import com.example.Keuangan.service.TransaksiService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -77,15 +79,24 @@ public class TransaksiController {
         return ResponseEntity.ok(transaksiService.getTransaksiById(id));
     }
 
+    public record TransaksiRequest(@NotNull LocalDate tanggal, @NotNull JenisTransaksi jenis,
+                                    String kategori, Long kategoriId, String deskripsi,
+                                    @NotNull @Positive BigDecimal jumlah) {
+        Transaksi toEntity() {
+            return Transaksi.builder().tanggal(tanggal).jenis(jenis).kategori(kategori)
+                    .kategoriId(kategoriId).deskripsi(deskripsi).jumlah(jumlah).build();
+        }
+    }
+
     @PostMapping
-    public ResponseEntity<Transaksi> create(@Valid @RequestBody Transaksi transaksi) {
-        Transaksi saved = transaksiService.createTransaksi(transaksi);
+    public ResponseEntity<Transaksi> create(@Valid @RequestBody TransaksiRequest request) {
+        Transaksi saved = transaksiService.createTransaksi(request.toEntity());
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Transaksi> update(@PathVariable Long id, @Valid @RequestBody Transaksi transaksi) {
-        Transaksi updated = transaksiService.updateTransaksi(id, transaksi);
+    public ResponseEntity<Transaksi> update(@PathVariable Long id, @Valid @RequestBody TransaksiRequest request) {
+        Transaksi updated = transaksiService.updateTransaksi(id, request.toEntity());
         return ResponseEntity.ok(updated);
     }
 

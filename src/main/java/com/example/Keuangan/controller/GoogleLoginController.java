@@ -27,7 +27,7 @@ public class GoogleLoginController {
         return Map.of("clientId",google.clientId());
     }
 
-    @PostMapping
+    @PostMapping(consumes = "application/json")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody Request request) {
         var member = google.verify(request.credential()).flatMap(members::connect);
         if (member.isEmpty()) return ResponseEntity.status(403).build();

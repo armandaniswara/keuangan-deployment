@@ -137,11 +137,13 @@ class TransaksiControllerTest {
         mockMvc.perform(post("/api/v1/transaksi")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"tanggal":"2024-01-15","jenis":"PEMASUKAN","kategori":"Gaji","deskripsi":"Gaji bulanan","jumlah":5000000}
+                                {"id":999,"createdAt":"2026-01-01T00:00:00","user":{"id":999},"tanggal":"2024-01-15","jenis":"PEMASUKAN","kategori":"Gaji","deskripsi":"Gaji bulanan","jumlah":5000000}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.kategori").value("Gaji"));
+        verify(transaksiService).createTransaksi(argThat(input -> input.getId() == null
+                && input.getUser() == null && input.getCreatedAt() == null));
     }
 
     @Test

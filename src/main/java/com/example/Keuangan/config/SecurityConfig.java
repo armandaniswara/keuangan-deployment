@@ -14,6 +14,8 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.MediaType;
 
 @Configuration
 @EnableWebSecurity
@@ -45,10 +47,21 @@ public class SecurityConfig {
         return source;
     }
 
+    // These endpoints authenticate only with explicit credentials, never browser cookies.
+    private static boolean explicitApiCredential(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (!path.startsWith("/api/v1/")) return false;
+        String authorization = request.getHeader("Authorization");
+        if (authorization != null && authorization.startsWith("Bearer ")) return true;
+        String type = request.getContentType();
+        return "POST".equals(request.getMethod()) && "/api/v1/auth/google".equals(path)
+                && type != null && MediaType.APPLICATION_JSON_VALUE.equalsIgnoreCase(type.split(";", 2)[0].trim());
+    }
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, CorsConfigurationSource corsConfigurationSource) throws Exception {
         http
-                .csrf(csrf -> csrf.disable())
+                .csrf(csrf -> csrf.ignoringRequestMatchers(SecurityConfig::explicitApiCredential))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth

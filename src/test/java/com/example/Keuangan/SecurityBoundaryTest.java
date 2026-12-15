@@ -40,4 +40,12 @@ class SecurityBoundaryTest {
         mvc.perform(get("/actuator/info")).andExpect(status().isForbidden());
         mvc.perform(get("/v3/api-docs")).andExpect(status().isForbidden());
     }
+
+    @Test void csrfGuardsRequestsWithoutExplicitCredentials() throws Exception {
+        mvc.perform(post("/api/v1/auth/refresh")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/auth/refresh").header("Authorization", "Bearer invalid"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/auth/google").contentType("text/plain").content("{}"))
+                .andExpect(status().isForbidden());
+    }
 }

@@ -4,6 +4,9 @@ import com.example.Keuangan.entity.User;
 import com.example.Keuangan.repository.UserRepository;
 import com.example.Keuangan.service.UserService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -47,9 +50,15 @@ public class UserController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    public record CreateUserRequest(@NotBlank @Size(min = 3, max = 50) String username,
+                                    @NotBlank @Email @Size(max = 100) String email,
+                                    @NotBlank String password, @Size(max = 100) String fullName) {}
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public User create(@Valid @RequestBody User user) {
+    public User create(@Valid @RequestBody CreateUserRequest request) {
+        var user = User.builder().username(request.username()).email(request.email())
+                .password(request.password()).fullName(request.fullName()).build();
         return userService.register(user);
     }
 
