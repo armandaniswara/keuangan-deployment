@@ -53,7 +53,14 @@ jobs:
           tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
           mkdir "$RUNNER_TEMP/release-input"
           cp target/keuangan-*.jar frontend/package-lock.json "$RUNNER_TEMP/release-input/"
-          "$RUNNER_TEMP/trivy" fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln "$RUNNER_TEMP/release-input"
+          for mode in fs rootfs; do
+            report="$RUNNER_TEMP/trivy-$mode.json"
+            "$RUNNER_TEMP/trivy" "$mode" --list-all-pkgs --format json --output "$report" \
+              --severity HIGH,CRITICAL --scanners vuln "$RUNNER_TEMP/release-input"
+            jq -e '[.Results[]?.Packages[]?] | length > 0' "$report"
+            jq -r '.Results[]?.Vulnerabilities[]? | [.PkgName,.VulnerabilityID,.Severity] | @tsv' "$report"
+            jq -e '[.Results[]?.Vulnerabilities[]?] | length == 0' "$report"
+          done
       - name: Require trusted scan context
         if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')
         run: |
