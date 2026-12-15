@@ -1,0 +1,14 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "sonar-scan",
+      "severity": "error",
+      "pattern": [
+        {
+          "regexp": "ERROR\\s+.*?(Automatic Analysis is enabled|automatic analysis is enabled|Could not find a default branch|Project not found|not authorized|Not authorized|Unauthorized|QUALITY GATE STATUS: FAILED|Authentication failed|Insufficient privileges|does not support branch analysis|Invalid value for sonar\\.[a-zA-Z.]+|Could not resolve host|is not a valid project key|Failed to query server version|is not supported|Missing blame information)",
+          "message": 1
+        }
+      ]
+    }
+  ]
+}

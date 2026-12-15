@@ -80,6 +80,8 @@ jobs:
             [[ -n "${!key}" ]] || { echo "::error::Missing $key"; missing=1; }
           done
           exit "$missing"
+      - name: Annotate Sonar scanner failures
+        run: echo "::add-matcher::.github/sonar-errors.json"
       - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -105,10 +107,29 @@ jobs:
           scanner="$RUNNER_TEMP/tools/node_modules/.bin/snyk"
           source ops/snyk-env.sh
           chmod +x mvnw
+          scan() {
+            local log="$RUNNER_TEMP/snyk-$1.log" status code
+            if "$scanner" test "${org[@]}" --file="$1" --severity-threshold=high >"$log" 2>&1; then
+              rm -f "$log"
+              echo "$1 passed"
+              return 0
+            else
+              status=$?
+            fi
+            code=$(grep -Eo 'SNYK-([A-Z]+-)*[0-9]{4,}|[45][0-9]{2} (Unauthorized|Forbidden|Bad Request|Not Found)' "$log" | sort -u | head -10 | paste -sd, || true)
+            if grep -qiE 'found [1-9][0-9]* (issues|vulnerabilities)|\[(High|Critical) Severity\]' "$log"; then
+              echo "::error::$1 has High/Critical findings. Review the Snyk report."
+              grep -Eo 'SNYK-[A-Z0-9]+-[A-Z0-9]+-[0-9]+' "$log" | sort -u || true
+            else
+              echo "::error::Snyk $1 exited $status, code ${code:-unknown}"
+            fi
+            rm -f "$log"
+            return "$status"
+          }
           failed=0
-          "$scanner" test "${org[@]}" --file=pom.xml --severity-threshold=high || failed=1
+          scan pom.xml || failed=1
           cd frontend
-          "$scanner" test "${org[@]}" --file=package.json --severity-threshold=high || failed=1
+          scan package.json || failed=1
           exit "$failed"
 
   images:
