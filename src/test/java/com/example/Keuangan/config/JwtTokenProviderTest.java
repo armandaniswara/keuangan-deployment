@@ -144,4 +144,13 @@ class JwtTokenProviderTest {
         assertFalse(jwtTokenProvider.validateRefreshToken(access));
         assertTrue(jwtTokenProvider.validateRefreshToken(refresh));
     }
+
+    @Test
+    void rejectsWrongSignatureAndExpiredSession() {
+        String token = jwtTokenProvider.generateToken(testUser);
+        when(jwtProperties.getSecret()).thenReturn("different-test-key-with-at-least-32-characters");
+        assertFalse(new JwtTokenProvider(jwtProperties).validateToken(token));
+        when(jwtProperties.getExpirationMs()).thenReturn(-1000L);
+        assertFalse(jwtTokenProvider.validateToken(jwtTokenProvider.generateToken(testUser)));
+    }
 }

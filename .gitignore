@@ -51,6 +51,8 @@ dist/
 *.local
 **/application-local.properties
 /.tools/
+**/tunnel-token
+**/cloudflared*.json
 *.age
 /active.env
 /previous.env

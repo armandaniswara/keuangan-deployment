@@ -1,0 +1,18 @@
+[Unit]
+Description=Cloudflare Tunnel for Keuangan
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+DynamicUser=yes
+LoadCredential=tunnel-token:/etc/keuangan/tunnel-token
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run --token-file %d/tunnel-token
+Restart=on-failure
+RestartSec=10s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
