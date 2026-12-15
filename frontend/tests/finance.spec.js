@@ -1,0 +1,497 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
+vi.mock('vue-chartjs', async () => {
+  const { defineComponent: dc, h: el } = await import('vue');
+  const stub = (name) =>
+    dc({
+      name,
+      props: ['data', 'options'],
+      setup(props) {
+        return () => {
+          const tooltipLabel = props.options?.plugins?.tooltip?.callbacks?.label;
+          const tooltipTitle = props.options?.plugins?.tooltip?.callbacks?.title;
+          const tickCb = props.options?.scales?.y?.ticks?.callback;
+          if (tooltipLabel) tooltipLabel({ dataset: { label: 'Pemasukan' }, raw: 150000 });
+          if (tooltipTitle) tooltipTitle([{ dataIndex: 0 }]);
+          if (tickCb) tickCb(100000);
+          return el('div', { 'data-chart': name });
+        };
+      },
+    });
+  return {
+    Bar: stub('Bar'),
+    Line: stub('Line'),
+    Doughnut: stub('Doughnut'),
+  };
+});
+
+import { formatCurrency, formatDate } from '@/utils/format';
+import { useDarkMode } from '@/composables/useDarkMode';
+import { accessKey, clearSession, readSession, saveSession } from '@/services/session';
+import { api, apiErrorMessage } from '@/services/api';
+import { useAuthStore } from '@/stores/auth';
+import { useTransactionStore } from '@/stores/transactions';
+import { Alert, Badge, Button, Card, Input, Modal, Select, StatCard } from '@/components/ui';
+import Brand from '@/components/ui/Brand.vue';
+import CardArtwork from '@/components/ui/CardArtwork.vue';
+import ThemeToggle from '@/components/ui/ThemeToggle.vue';
+import { categoryIcon } from '@/components/transactions/categoryIcons';
+import PeriodSummary from '@/components/charts/PeriodSummary.vue';
+import FinanceCharts from '@/components/charts/FinanceCharts.vue';
+import TransactionTable from '@/components/transactions/TransactionTable.vue';
+import TransactionForm from '@/components/transactions/TransactionForm.vue';
+import Login from '@/views/Login.vue';
+import Kita from '@/views/Kita.vue';
+import Dashboard from '@/views/Dashboard.vue';
+import App from '@/App.vue';
+import appRouter from '@/router';
+
+const sampleCategories = [
+  { id: 1, nama: 'Gaji', jenis: 'PEMASUKAN', aktif: true, icon: 'banknotes', warna: '#405881' },
+  { id: 2, nama: 'Makan', jenis: 'PENGELUARAN', aktif: true, icon: 'shopping-bag', warna: '#B72D70' },
+];
+
+const todayIso = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
+
+beforeEach(() => {
+  localStorage.clear();
+  setActivePinia(createPinia());
+  window.scrollTo = vi.fn();
+  window.alert = vi.fn();
+  window.confirm = vi.fn(() => true);
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...window.location, replace: vi.fn() },
+  });
+});
+
+describe('utilities, dark mode, and session helpers', () => {
+  it('formats currency, dates, dark mode, and category icons', async () => {
+    expect(formatCurrency(250000)).toContain('250.000');
+    expect(formatDate('2026-12-15')).toMatch(/2026/);
+    expect(formatDate('2026-12-15', { year: 'numeric' })).toBe('2026');
+
+    const dm = useDarkMode();
+    dm.setDark(true);
+    await flushPromises();
+    expect(dm.isDark.value).toBe(true);
+    expect(localStorage.getItem('theme')).toBe('dark');
+    dm.toggle();
+    await flushPromises();
+    expect(dm.isDark.value).toBe(false);
+
+    expect(categoryIcon('banknotes')).toBeTruthy();
+    expect(categoryIcon('unknown-icon')).toBeTruthy();
+
+    saveSession({ id: 7, username: 'admin', token: 'tok-123' });
+    expect(localStorage.getItem(accessKey)).toBe('tok-123');
+    expect(readSession()).toEqual({ id: 7, username: 'admin' });
+    clearSession();
+    expect(readSession()).toBeNull();
+  });
+});
+
+describe('ApiService and Pinia stores', () => {
+  it('transforms requests, paginates transactions, and handles 401/errors', async () => {
+    saveSession({ id: 1, username: 'admin', token: 'secret-jwt' });
+    const client = api.client;
+    const origAdapter = client.defaults.adapter;
+
+    client.defaults.adapter = async (config) => {
+      const ok = (data) => ({ data, status: 200, statusText: 'OK', headers: {}, config });
+      if (config.url === '/auth/google/config') return ok({ clientId: 'gid-1' });
+      if (config.url === '/auth/google') {
+        expect(config.headers.Authorization).toBeUndefined();
+        return ok({ id: 2, username: 'partner', token: 'jwt-2' });
+      }
+      expect(config.headers.Authorization).toBe('Bearer secret-jwt');
+      if (config.url === '/auth/logout') return ok({});
+      if (config.url === '/kita/check') return ok({ ok: true });
+      if (config.url === '/kategori') return ok(sampleCategories);
+      if (config.url === '/transaksi' && config.params?.page === 0) {
+        return ok({
+          totalPages: 2,
+          content: [{ id: 10, tanggal: todayIso, jenis: 'PEMASUKAN', kategoriId: 1, kategori: 'Gaji', deskripsi: 'Gaji Des', jumlah: 5000000 }],
+        });
+      }
+      if (config.url === '/transaksi' && config.params?.page === 1) {
+        return ok({
+          totalPages: 2,
+          content: [{ id: 11, tanggal: todayIso, jenis: 'PENGELUARAN', kategoriId: 99, kategori: 'Arsip', deskripsi: null, jumlah: 100000 }],
+        });
+      }
+      if (config.url === '/transaksi/10' && config.method === 'get') {
+        return ok({ id: 10, tanggal: todayIso, jenis: 'PEMASUKAN', kategoriId: 1, kategori: 'Gaji', deskripsi: 'Gaji Des', jumlah: 5000000 });
+      }
+      if (config.url === '/transaksi' && config.method === 'post') {
+        return ok({ id: 12, tanggal: todayIso, jenis: 'PENGELUARAN', kategoriId: 2, kategori: 'Makan', deskripsi: 'Siang', jumlah: 50000 });
+      }
+      if (config.url === '/transaksi/12' && config.method === 'put') {
+        return ok({ id: 12, tanggal: todayIso, jenis: 'PENGELUARAN', kategoriId: 2, kategori: 'Makan', deskripsi: 'Malam', jumlah: 75000 });
+      }
+      if (config.url === '/transaksi/12' && config.method === 'delete') return ok({});
+      if (config.url === '/transaksi/statistik/total') {
+        return ok({ totalPemasukan: 5000000, totalPengeluaran: 100000, saldo: 4900000 });
+      }
+      if (config.url === '/transaksi/statistik/total/semua') {
+        return ok({ totalPemasukan: 9000000, totalPengeluaran: 1000000, saldo: 8000000 });
+      }
+      if (config.url === '/transaksi/statistik/kategori/pemasukan') return ok([{ kategori: 'Gaji', total: 5000000 }]);
+      if (config.url === '/transaksi/statistik/kategori/pengeluaran') return ok([{ kategori: 'Makan', total: 100000 }]);
+      if (config.url === '/transaksi/statistik/bulanan') {
+        return ok({ labels: ['Nov', 'Des'], pemasukan: [4000000, 5000000], pengeluaran: [1000000, 100000] });
+      }
+      if (config.url === '/unauthorized') {
+        const err = new Error('Unauthorized');
+        err.isAxiosError = true;
+        err.config = config;
+        err.response = { status: 401, data: { message: 'Sesi habis' }, headers: {}, config };
+        throw err;
+      }
+      return ok({});
+    };
+
+    try {
+      expect(await api.googleClient()).toBe('gid-1');
+      expect(await api.kita('/check')).toEqual({ ok: true });
+
+      const store = useTransactionStore();
+      await store.fetchCategories();
+      await store.fetchTransactions();
+      expect(store.totalTransactions).toBe(2);
+      expect(store.totalIncome).toBe(5000000);
+      expect(store.totalExpense).toBe(100000);
+      expect(store.balance).toBe(4900000);
+      expect(store.transactionsByType('PEMASUKAN')).toHaveLength(1);
+      expect(store.historyCategories.some((c) => c.id === 99 && !c.aktif)).toBe(true);
+
+      expect((await store.fetchTransaction(10)).title).toBe('Gaji Des');
+      const created = await store.createTransaction({
+        title: 'Siang', amount: 50000, type: 'PENGELUARAN', category: 'Makan', categoryId: 2, description: '', date: todayIso,
+      });
+      expect(created.id).toBe(12);
+      const updated = await store.updateTransaction(12, {
+        title: 'Malam', amount: 75000, type: 'PENGELUARAN', category: 'Makan', categoryId: 2, description: '', date: todayIso,
+      });
+      expect(updated.title).toBe('Malam');
+      await store.deleteTransaction(12);
+
+      await store.fetchStats('2026-12');
+      expect(store.ringkasan?.totalSaldo).toBe(8000000);
+      expect(store.kategori).toHaveLength(2);
+      expect(store.bulanan?.labels).toEqual(['Nov', 'Des']);
+      store.clearError();
+
+      await expect(client.get('/unauthorized')).rejects.toThrow();
+      expect(window.location.replace).toHaveBeenCalledWith('/login');
+
+      const auth = useAuthStore();
+      await auth.login('cred-xyz');
+      expect(auth.isLoggedIn).toBe(true);
+      await auth.logout();
+      expect(auth.isLoggedIn).toBe(false);
+
+      expect(apiErrorMessage({ isAxiosError: true, response: { data: { message: 'Validasi gagal' } } }, 'Fallback')).toBe('Validasi gagal');
+      expect(apiErrorMessage(new Error('boom'), 'Fallback')).toBe('Fallback');
+    } finally {
+      client.defaults.adapter = origAdapter;
+    }
+  });
+});
+
+describe('UI primitives and charts', () => {
+  it('renders and interacts with reusable UI components', async () => {
+    const input = mount(Input, {
+      props: { modelValue: 1000, rupiah: true, label: 'Nominal', required: true, error: 'Wajib' },
+    });
+    const el = input.find('input');
+    el.element.value = '25000';
+    await el.trigger('input');
+    expect(input.emitted('update:modelValue')?.[0]).toEqual([25000]);
+    el.element.value = '-5';
+    await el.trigger('input');
+
+    const pw = mount(Input, { props: { modelValue: 'abc', type: 'password', label: 'Sandi' } });
+    await pw.find('button').trigger('click');
+    await pw.find('input').trigger('input');
+
+    const sel = mount(Select, {
+      props: { modelValue: '', label: 'Pilihan', required: true, error: 'Pilih satu', options: [{ value: 'a', label: 'A' }] },
+    });
+    sel.find('select').element.value = 'a';
+    await sel.find('select').trigger('change');
+    expect(sel.emitted('update:modelValue')?.[0]).toEqual(['a']);
+
+    const modal = mount(Modal, { props: { modelValue: true, title: 'Judul', size: 'lg' }, slots: { default: 'Isi' } });
+    await modal.find('.modal-overlay').trigger('click');
+    expect(modal.emitted('close')).toBeTruthy();
+    await modal.find('[aria-label="Tutup modal"]').trigger('click');
+    await modal.find('.fixed.inset-0.z-50').trigger('keydown', { key: 'Escape' });
+
+    const alert = mount(Alert, { props: { type: 'warning', title: 'Perhatian', dismissible: true }, slots: { default: 'Pesan' } });
+    await alert.find('button').trigger('click');
+    expect(alert.emitted('dismiss')).toBeTruthy();
+
+    mount(Badge, { props: { variant: 'success', size: 'sm', dot: true }, slots: { default: 'Aktif' } });
+    mount(Button, { props: { variant: 'danger', size: 'lg', loading: true }, slots: { default: 'Simpan' } });
+    mount(Card, { props: { title: 'Kartu', subtitle: 'Sub', icon: 'pi', padded: false }, slots: { default: 'Konten' } });
+    mount(StatCard, { props: { title: 'Saldo', value: 'Rp\u00a010.000', icon: Brand, subtitle: 'Bulan ini', featured: true } });
+    mount(CardArtwork);
+    const toggle = mount(ThemeToggle);
+    await toggle.find('button').trigger('click');
+  });
+
+  it('switches PeriodSummary and FinanceCharts views', async () => {
+    const store = useTransactionStore();
+    store.categories = sampleCategories;
+
+    const summary = mount(PeriodSummary, {
+      props: {
+        shared: true,
+        rows: [
+          { date: todayIso, amount: 200000, income: true, title: 'Masuk' },
+          { date: todayIso, amount: 50000, income: false, title: 'Keluar' },
+        ],
+      },
+    });
+    const periodSelect = summary.find('[aria-label="Periode diagram"]');
+    for (const mode of ['day', 'week', 'year', 'month']) {
+      await periodSelect.setValue(mode);
+      await summary.find('[aria-label="Periode sebelumnya"]').trigger('click');
+      await summary.find('[aria-label="Periode berikutnya"]').trigger('click');
+    }
+    await summary.find('[aria-label="Jenis arus kas"]').setValue(false);
+
+    const charts = mount(FinanceCharts, {
+      props: {
+        period: 'Desember 2026',
+        monthly: { labels: ['Nov', 'Des'], pemasukan: [100000, 200000], pengeluaran: [50000, 75000] },
+        categories: [
+          { kategori: 'Gaji', total: 200000, jenis: 'PEMASUKAN' },
+          { kategori: 'Makan', total: 75000, jenis: 'PENGELUARAN' },
+        ],
+      },
+    });
+    await charts.find('[aria-label="Grafik garis"]').trigger('click');
+    await charts.find('[aria-label="Grafik batang"]').trigger('click');
+    const switches = charts.findAll('.chart-switch');
+    await switches[2].trigger('click');
+  });
+});
+
+describe('TransactionTable, TransactionForm, Views, and Router', () => {
+  it('validates, submits, edits, and deletes transactions', async () => {
+    const store = useTransactionStore();
+    store.categories = sampleCategories;
+    store.transactions = [
+      { id: 1, title: 'Sarapan', amount: 25000, type: 'PENGELUARAN', categoryId: 2, category: 'Makan', description: '', date: todayIso },
+    ];
+    vi.spyOn(api, 'deleteTransaction').mockResolvedValue();
+
+    const table = mount(TransactionTable, { props: { transactions: store.transactions } });
+    await table.find('[aria-label="Edit transaksi"]').trigger('click');
+    expect(table.emitted('edit')?.[0]).toEqual([1]);
+    await table.find('[aria-label="Hapus transaksi"]').trigger('click');
+    const buttons = table.findAll('button');
+    await buttons[buttons.length - 1].trigger('click');
+    await flushPromises();
+    expect(table.emitted('delete')?.[0]).toEqual([1]);
+
+    const form = mount(TransactionForm, {
+      props: { modelValue: false, submitting: false, saveError: '' },
+    });
+    await form.setProps({ modelValue: true });
+    await form.find('form').trigger('submit.prevent');
+    expect(form.text()).toContain('Judul transaksi wajib diisi');
+
+    const typeButtons = form.findAll('fieldset button');
+    await typeButtons[0].trigger('click'); // PEMASUKAN
+    await flushPromises();
+    const catButtons = form.findAll('fieldset')[1].findAll('button');
+    await catButtons[0].trigger('click');
+
+    const inputs = form.findAll('input');
+    inputs[0].element.value = 'Bonus Akhir Tahun';
+    await inputs[0].trigger('input');
+    inputs[1].element.value = '1500000';
+    await inputs[1].trigger('input');
+    await form.find('form').trigger('submit.prevent');
+    expect(form.emitted('submit')?.[0]?.[0]).toMatchObject({
+      title: 'Bonus Akhir Tahun',
+      amount: 1500000,
+      type: 'PEMASUKAN',
+      categoryId: 1,
+    });
+  });
+
+  it('mounts Login, Kita, Dashboard, and App with router navigation', async () => {
+    vi.spyOn(api, 'googleClient').mockResolvedValue('');
+    vi.spyOn(api, 'getCategories').mockResolvedValue(sampleCategories);
+    vi.spyOn(api, 'getTransactions').mockResolvedValue([
+      { id: 1, title: 'Gaji', amount: 5000000, type: 'PEMASUKAN', categoryId: 1, category: 'Gaji', description: '', date: todayIso },
+    ]);
+    vi.spyOn(api, 'getRingkasan').mockResolvedValue({
+      pemasukan: 5000000, pengeluaran: 0, saldoBulananIni: 5000000, totalSaldo: 5000000,
+    });
+    vi.spyOn(api, 'getKategori').mockResolvedValue([{ kategori: 'Gaji', total: 5000000, jenis: 'PEMASUKAN' }]);
+    vi.spyOn(api, 'getBulanan').mockResolvedValue({ labels: ['Des'], pemasukan: [5000000], pengeluaran: [0] });
+    vi.spyOn(api, 'createTransaction').mockResolvedValue({
+      id: 2, title: 'Kopi', amount: 25000, type: 'PENGELUARAN', categoryId: 2, category: 'Makan', description: '', date: todayIso,
+    });
+    vi.spyOn(api, 'kita').mockResolvedValue({
+      canInvite: true,
+      me: 1,
+      start: '2024-12-15',
+      people: [
+        { id: 1, nama: 'Arman', foto: '' },
+        { id: 2, nama: 'Pasangan', foto: 'data:image/jpeg;base64,AA==' },
+      ],
+      items: [
+        { id: 1, anggota: 1, jenis: 'MASUK', judul: 'Tabungan', jumlah: 500000, induk: null, tanggal: todayIso, foto: '', disukai: false },
+        { id: 2, anggota: 1, jenis: 'IMPIAN', judul: 'Liburan', jumlah: 1000000, induk: null, tanggal: todayIso, foto: '', disukai: false },
+        { id: 3, anggota: 2, jenis: 'PESAN', judul: 'Semangat!', jumlah: 0, induk: null, tanggal: todayIso, foto: '', disukai: false },
+      ],
+    });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/login', component: Login },
+        { path: '/', component: Dashboard },
+      ],
+    });
+    await router.push('/login');
+    await router.isReady();
+
+    const loginView = mount(Login, { global: { plugins: [router] } });
+    await flushPromises();
+    expect(loginView.text()).toContain('Login Google belum aktif');
+    loginView.unmount();
+
+    // Test Login with Google Identity Services callback (success and failure)
+    let googleCb = null;
+    window.google = {
+      accounts: {
+        id: {
+          initialize: (opts) => { googleCb = opts.callback; },
+          renderButton: vi.fn(),
+        },
+      },
+    };
+    vi.spyOn(api, 'googleClient').mockResolvedValueOnce('client-123');
+    vi.spyOn(api, 'login').mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce({ id: 1, username: 'admin' });
+    const loginActive = mount(Login, { global: { plugins: [router] } });
+    await flushPromises();
+    expect(googleCb).toBeTypeOf('function');
+    await googleCb({ credential: 'bad' });
+    expect(loginActive.text()).toContain('Tidak bisa masuk');
+    await googleCb({ credential: 'good' });
+    loginActive.unmount();
+    delete window.google;
+
+    // Exercise real appRouter auth guards
+    clearSession();
+    useAuthStore().currentUser = null;
+    await appRouter.push('/');
+    expect(appRouter.currentRoute.value.path).toBe('/login');
+    saveSession({ id: 1, username: 'admin', token: 'tok' });
+    useAuthStore().currentUser = { id: 1, username: 'admin' };
+    await appRouter.push('/login?from=guard');
+    expect(appRouter.currentRoute.value.path).toBe('/');
+    await appRouter.push('/');
+
+    const kitaView = mount(Kita);
+    await flushPromises();
+    expect(kitaView.text()).toContain('Arman & Pasangan');
+    const profilBtn = kitaView.findAll('button').find((b) => b.text().includes('Profil kita'));
+    await profilBtn.trigger('click');
+    const inviteBtn = kitaView.findAll('button').find((b) => b.text().includes('Undang pasangan'));
+    await inviteBtn.trigger('click');
+    await kitaView.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    // Heart reaction & deposit on goal
+    await kitaView.setProps({ roomIndex: 1 });
+    const depositBtn = kitaView.findAll('button').find((b) => b.text().includes('Catat setoran'));
+    await depositBtn.trigger('click');
+    await kitaView.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    await kitaView.setProps({ roomIndex: 2 });
+    const likeBtn = kitaView.findAll('button').find((b) => b.text().includes('Suka'));
+    await likeBtn.trigger('click');
+    await flushPromises();
+
+    await kitaView.setProps({ roomIndex: 3 });
+    const kencanBtn = kitaView.findAll('.room-actions button')[0];
+    await kencanBtn.trigger('click');
+    const ideaBtn = kitaView.findAll('button').find((b) => b.text().includes('Acak ide kencan'));
+    await ideaBtn.trigger('click');
+    await kitaView.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    for (let idx = 4; idx <= 6; idx++) {
+      await kitaView.setProps({ roomIndex: idx });
+    }
+    await kitaView.setProps({ roomIndex: 0 });
+    const addMasukBtn = kitaView.findAll('.room-actions button')[0];
+    await addMasukBtn.trigger('click');
+    await kitaView.find('form').trigger('submit.prevent');
+    await flushPromises();
+    kitaView.unmount();
+
+    saveSession({ id: 1, username: 'admin', token: 'jwt-ok' });
+    const auth = useAuthStore();
+    auth.currentUser = { id: 1, username: 'admin' };
+    await router.push('/');
+
+    vi.spyOn(api, 'updateTransaction').mockResolvedValue({
+      id: 1, title: 'Gaji Baru', amount: 6000000, type: 'PEMASUKAN', categoryId: 1, category: 'Gaji', description: '', date: todayIso,
+    });
+
+    const dash = mount(Dashboard, { global: { plugins: [router] } });
+    await flushPromises();
+    // Test mobile bottom tabs & "Lainnya" modal
+    const navButtons = dash.findAll('nav[aria-label="Menu utama"] button');
+    await navButtons[4].trigger('click'); // Lainnya
+    const extraBtn = dash.findAll('[role="dialog"] button').find((b) => b.text().includes('Kencan'));
+    await extraBtn.trigger('click');
+    await navButtons[3].trigger('click'); // Pribadi
+    await flushPromises();
+    expect(dash.text()).toContain('Ringkasan keuangan');
+
+    await dash.find('[aria-label="Bulan distribusi kategori"]').setValue('2026-11');
+    await flushPromises();
+    await dash.find('[aria-label="Cari transaksi"]').setValue('Gaji');
+    await dash.find('[aria-label="Filter jenis"]').setValue('PEMASUKAN');
+    await dash.find('[aria-label="Filter kategori"]').setValue(1);
+
+    // Edit and create transaction flows in Dashboard
+    const tableComp = dash.findComponent(TransactionTable);
+    tableComp.vm.$emit('edit', 1);
+    await flushPromises();
+    const formComp = dash.findComponent(TransactionForm);
+    formComp.vm.$emit('submit', {
+      title: 'Gaji Baru', amount: 6000000, type: 'PEMASUKAN', category: 'Gaji', categoryId: 1, description: '', date: todayIso,
+    });
+    await flushPromises();
+
+    await dash.find('[aria-label="Tambah transaksi"]').trigger('click');
+    formComp.vm.$emit('submit', {
+      title: 'Kopi', amount: 25000, type: 'PENGELUARAN', category: 'Makan', categoryId: 2, description: '', date: todayIso,
+    });
+    await flushPromises();
+
+    vi.spyOn(api, 'logout').mockResolvedValue();
+    await dash.find('[aria-label="Keluar"]').trigger('click');
+    await flushPromises();
+    dash.unmount();
+
+    const app = mount(App, { global: { plugins: [router] } });
+    await flushPromises();
+    expect(app.find('#app').exists()).toBe(true);
+    app.unmount();
+  });
+});

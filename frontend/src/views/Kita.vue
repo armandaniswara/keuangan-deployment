@@ -125,8 +125,8 @@ async function photo(event:Event, target:{foto:string}) {
 const ideas=['Piknik sambil melihat senja','Masak menu favorit berdua','Maraton film di rumah','Jalan pagi dan sarapan','Berburu buku bekas','Ngopi dan bertukar surat'];
 let timer:number;
 onMounted(()=>{
-  run(load);
-  timer=window.setInterval(()=>{ if(!document.hidden && !creating.value && !settings.value) run(load); },60000);
+  void run(load);
+  timer=window.setInterval(()=>{ if(!document.hidden && !creating.value && !settings.value) void run(load); },60000);
 });
 onUnmounted(()=>clearInterval(timer));
 </script>

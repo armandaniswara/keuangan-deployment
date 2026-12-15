@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import Modal from '@/components/ui/Modal.vue';
 import Button from '@/components/ui/Button.vue';
-import Input from '@/components/ui/Input.vue';
+import FormInput from '@/components/ui/Input.vue';
 import { CheckIcon } from '@heroicons/vue/24/outline';
 import { categoryIcon } from './categoryIcons';
 import { useTransactionStore } from '@/stores/transactions';
@@ -121,11 +121,11 @@ watch(() => props.modelValue, open => {
         </div>
         <p v-if="errors.category" role="alert" class="text-sm text-red-600 dark:text-red-400 mt-1">{{ errors.category }}</p>
       </fieldset>
-      <Input v-model="form.title" label="Judul transaksi" placeholder="Contoh: Gaji bulanan"
+      <FormInput v-model="form.title" label="Judul transaksi" placeholder="Contoh: Gaji bulanan"
         :error="errors.title" required />
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Input v-model="form.amount" rupiah placeholder="0" label="Jumlah (Rp)" :error="errors.amount" required />
-        <Input
+        <FormInput v-model="form.amount" rupiah placeholder="0" label="Jumlah (Rp)" :error="errors.amount" required />
+        <FormInput
           v-model="form.date"
           type="date"
           label="Tanggal"
@@ -135,10 +135,10 @@ watch(() => props.modelValue, open => {
       </div>
 
       <div>
-        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+        <label for="transaction-description" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
           Deskripsi (Opsional)
         </label>
-        <textarea
+        <textarea id="transaction-description"
           v-model="form.description"
           rows="3"
           class="field"

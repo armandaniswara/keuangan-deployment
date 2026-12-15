@@ -155,8 +155,13 @@ async function handleLogout() {
 
 onMounted(fetchAllData);
 
-watch(selectedMonth, () => {
-  store.fetchStats(selectedMonth.value || undefined);
+watch(selectedMonth, async month => {
+  try {
+    await store.fetchStats(month || undefined);
+  } catch (err) {
+    errorMessage.value = apiErrorMessage(err, 'Gagal memuat statistik');
+    showError.value = true;
+  }
 });
 </script>
 

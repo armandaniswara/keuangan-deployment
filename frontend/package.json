@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/session.test.mjs",
+    "test": "node --test tests/session.test.mjs && vitest run tests/finance.spec.js --environment jsdom --coverage --coverage.reporter=lcov --coverage.reporter=text",
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview"
@@ -22,12 +22,16 @@
   "devDependencies": {
     "@types/node": "^24.19.2",
     "@vitejs/plugin-vue": "^6.0.10",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vue/test-utils": "^2.6.0",
     "@vue/tsconfig": "^0.9.1",
     "autoprefixer": "^10.6.2",
+    "jsdom": "^31.3.0",
     "postcss": "^8.5.32",
     "tailwindcss": "^3.4.19",
     "typescript": "~6.0.3",
     "vite": "^8.3.6",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.3.14"
   }
 }

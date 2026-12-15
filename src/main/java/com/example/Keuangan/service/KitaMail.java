@@ -35,8 +35,9 @@ public class KitaMail {
     }
 
     public boolean canInvite() {
-        return ready() && invitations && db.queryForObject(
-            "select count(*) from kita where pasangan is null and not exists (select 1 from kita_mail_log where event_key='invite')",Integer.class)==1;
+        return ready() && invitations
+            && db.queryForObject("select count(*) from kita where pasangan is null", Integer.class) == 1
+            && db.queryForObject("select count(*) from kita_mail_log where event_key='invite'", Integer.class) == 0;
     }
 
     public void invite() {

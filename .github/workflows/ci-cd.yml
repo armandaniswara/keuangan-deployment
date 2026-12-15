@@ -20,6 +20,9 @@ jobs:
     name: Build, Test & Static Analysis
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      # SonarCloud permits PR analysis and main, but not separate feature branches.
+      RUN_SONAR: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -83,13 +86,19 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         run: |
           missing=0
-          for key in SONAR_TOKEN SONAR_HOST_URL SNYK_TOKEN SONAR_PROJECT_KEY SONAR_ORGANIZATION; do
+          required=(SNYK_TOKEN)
+          if [[ "$RUN_SONAR" == "true" ]]; then
+            required+=(SONAR_TOKEN SONAR_HOST_URL SONAR_PROJECT_KEY SONAR_ORGANIZATION)
+          fi
+          for key in "${required[@]}"; do
             [[ -n "${!key}" ]] || { echo "::error::Missing $key"; missing=1; }
           done
           exit "$missing"
       - name: Annotate Sonar scanner failures
+        if: env.RUN_SONAR == 'true'
         run: echo "::add-matcher::.github/sonar-errors.json"
       - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
+        if: env.RUN_SONAR == 'true'
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
@@ -100,6 +109,8 @@ jobs:
             -Dsonar.sources=src/main/java,frontend/src
             -Dsonar.java.binaries=target/classes
             -Dsonar.tests=src/test/java
+            -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+            -Dsonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info
             -Dsonar.qualitygate.wait=true
       - name: Install Snyk CLI
         id: snyk_install
