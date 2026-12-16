@@ -167,8 +167,8 @@ jobs:
           persist-credentials: false
       - name: Build images
         run: |
-          docker buildx build --load -t "$APP_IMAGE" .
-          docker buildx build --load --build-context finance=./frontend -t "$FRONTEND_IMAGE" docker/frontend
+          docker buildx build --provenance=false --load -t "$APP_IMAGE" .
+          docker buildx build --provenance=false --load --build-context finance=./frontend -t "$FRONTEND_IMAGE" docker/frontend
       - name: Verify production stack with disposable data
         env:
           KITA_PUBLIC_URL: https://kita.example
@@ -211,10 +211,11 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
           for image in "$APP_IMAGE" "$FRONTEND_IMAGE"; do
-            docker push "$image"
+            docker push "$image" || { sleep 3; docker push "$image"; }
             docker inspect --format '{{index .RepoDigests 0}}' "$image" >> release.txt
           done
           for image in postgres:16 redis:7-alpine; do
+            docker pull "$image" >/dev/null
             docker inspect --format '{{index .RepoDigests 0}}' "$image" | sed 's|^docker.io/library/||' >> release.txt
           done
           sha256sum compose.prod.yml | cut -d' ' -f1 >> release.txt
