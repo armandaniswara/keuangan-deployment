@@ -53,7 +53,9 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: bash mvnw -B -ntp clean verify
+      - run: |
+          for attempt in 1 2 3; do bash mvnw -v && break; sleep 3; done
+          bash mvnw -B -ntp clean verify
       - run: npm ci && npm test && npm run build
         working-directory: frontend
       - name: Scan packaged application before external analysis
@@ -240,6 +242,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Check that main still points to the tested commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -262,13 +267,18 @@ jobs:
           PORT="${PORT#"${PORT%%[![:space:]]*}"}"; PORT="${PORT%"${PORT##*[![:space:]]}"}"
           PORT="${PORT:-22}"
           USERNAME="${USERNAME#"${USERNAME%%[![:space:]]*}"}"; USERNAME="${USERNAME%"${USERNAME##*[![:space:]]}"}"
+          SSH_KEY="${SSH_KEY#"${SSH_KEY%%[![:space:]]*}"}"; SSH_KEY="${SSH_KEY%"${SSH_KEY##*[![:space:]]}"}"
+          KNOWN="${KNOWN#"${KNOWN%%[![:space:]]*}"}"; KNOWN="${KNOWN%"${KNOWN##*[![:space:]]}"}"
           [[ -n "$VPS_APP_DIR" ]] || { echo "::error::Missing variable VPS_APP_DIR"; exit 1; }
-          [[ -n "$SSH_KEY" ]] || { echo "::error::Missing secret VPS_SSH_KEY"; exit 1; }
           [[ -n "$KNOWN" ]] || { echo "::error::Missing secret VPS_KNOWN_HOSTS"; exit 1; }
           [[ "$VPS_APP_DIR" =~ ^(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$ ]] || {
             echo "::error::VPS_APP_DIR must be an absolute path such as /opt/keuangan"
             exit 1
           }
+          if [[ "$HOST" == *@* ]]; then
+            echo "::error::VPS_HOST contains '@'; set VPS_HOST to hostname only (e.g. ssh.instabox.sh) and put the token/user before '@' in secret VPS_USER"
+            exit 1
+          fi
           [[ -n "$HOST" && "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.:-]*$ ]] || {
             echo "::error::Missing or invalid secret VPS_HOST (use hostname or IP without scheme)"
             exit 1
@@ -277,7 +287,7 @@ jobs:
             echo "::error::Invalid secret VPS_PORT"
             exit 1
           }
-          [[ -n "$USERNAME" && "$USERNAME" =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*$ ]] || {
+          [[ -n "$USERNAME" && "$USERNAME" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || {
             echo "::error::Missing or invalid secret VPS_USER"
             exit 1
           }
@@ -285,8 +295,20 @@ jobs:
           key=$(mktemp)
           hosts=$(mktemp)
           trap 'rm -f "$key" "$hosts"' EXIT
-          printf '%s\n' "$SSH_KEY" > "$key"
           printf '%s\n' "$KNOWN" > "$hosts"
-          { printf '%s\n' "$VPS_APP_DIR"; cat release.txt; } |
-            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-              -o UserKnownHostsFile="$hosts" -p "$PORT" -i "$key" "$USERNAME@$HOST" release
+          if [[ "$PORT" != "22" ]]; then
+            awk -v h="$HOST" -v p="$PORT" '$1 == h { $1 = "[" h "]:" p; print }' "$hosts" >> "$hosts.port" || true
+            [[ -s "$hosts.port" ]] && cat "$hosts.port" >> "$hosts" && rm -f "$hosts.port"
+          fi
+          ssh_opts=(-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" -p "$PORT")
+          if [[ -n "$SSH_KEY" ]]; then
+            printf '%s\n' "$SSH_KEY" > "$key"
+            ssh_opts+=(-o IdentitiesOnly=yes -i "$key")
+            { printf '%s\n' "$VPS_APP_DIR"; cat release.txt; } |
+              ssh "${ssh_opts[@]}" "$USERNAME@$HOST" release
+          else
+            tar -cf - compose.prod.yml ops/release.sh ops/backup.sh |
+              ssh "${ssh_opts[@]}" "$USERNAME@$HOST" "set -euo pipefail; run() { if [[ \$(id -u) -eq 0 ]]; then \"\$@\"; else sudo -n \"\$@\"; fi; }; run mkdir -p '$VPS_APP_DIR/ops'; run tar -xf - -C '$VPS_APP_DIR'; run chmod 755 '$VPS_APP_DIR/ops/release.sh' '$VPS_APP_DIR/ops/backup.sh'; test -f '$VPS_APP_DIR/.env' || { echo '::error::Missing $VPS_APP_DIR/.env on VPS'; exit 1; }; if [[ ! -s '$VPS_APP_DIR/active.env' && ! -f '$VPS_APP_DIR/first-release-approved' ]]; then echo '::error::Missing $VPS_APP_DIR/first-release-approved on VPS for initial deploy'; exit 1; fi"
+            { printf '%s\n' "$VPS_APP_DIR"; cat release.txt; } |
+              ssh "${ssh_opts[@]}" "$USERNAME@$HOST" "if [[ \$(id -u) -eq 0 ]]; then '$VPS_APP_DIR/ops/release.sh'; else sudo -n '$VPS_APP_DIR/ops/release.sh'; fi"
+          fi
