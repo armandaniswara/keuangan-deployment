@@ -440,6 +440,18 @@ describe('TransactionTable, TransactionForm, Views, and Router', () => {
     await addMasukBtn.trigger('click');
     await kitaView.find('form').trigger('submit.prevent');
     await flushPromises();
+
+    // Edit and delete an entry in Dompet kita
+    await kitaView.find('[aria-label="Edit catatan"]').trigger('click');
+    await kitaView.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(api.kita).toHaveBeenCalledWith('/entries/1', 'PUT', expect.objectContaining({ judul: 'Tabungan' }));
+
+    await kitaView.find('[aria-label="Hapus catatan"]').trigger('click');
+    const confirmDeleteBtn = kitaView.findAll('[role="dialog"] button').find((b) => b.text() === 'Hapus');
+    await confirmDeleteBtn.trigger('click');
+    await flushPromises();
+    expect(api.kita).toHaveBeenCalledWith('/entries/1', 'DELETE');
     kitaView.unmount();
 
     saveSession({ id: 1, username: 'admin', token: 'jwt-ok' });

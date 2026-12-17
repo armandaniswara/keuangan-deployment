@@ -92,6 +92,22 @@ class KitaRoomTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> room.add(new Entry(Kind.KELUAR, "Later", today.plusDays(1), BigDecimal.ONE, null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
+
+        // Partner cannot edit or delete owner's private gift, but can edit/delete shared entries
+        assertThatThrownBy(() -> room.update(gift, new Entry(Kind.HADIAH, "Ubah", today, BigDecimal.TEN, null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> room.delete(gift)).isInstanceOf(IllegalArgumentException.class);
+        room.add(new Entry(Kind.MASUK, "Awal", today, BigDecimal.TEN, null, null));
+        Long sharedId = db.queryForObject("select id from cerita where jenis='MASUK'", Long.class);
+        room.update(sharedId, new Entry(Kind.MASUK, "Diubah", today, BigDecimal.valueOf(25), null, null));
+        assertThat(db.queryForObject("select judul from cerita where id=?", String.class, sharedId)).isEqualTo("Diubah");
+        room.delete(sharedId);
+        assertThat(db.queryForObject("select count(*) from cerita where id=?", Integer.class, sharedId)).isZero();
+
+        // Owner deleting a gift cascades its child deposits
+        when(current.getUser()).thenReturn(admin);
+        room.delete(gift);
+        assertThat(db.queryForObject("select count(*) from cerita where id=? or induk=?", Integer.class, gift, gift)).isZero();
     }
 
     @Test void invitationAndAutomaticNotificationsUseMockTransportAndCannotBeRepeated() {

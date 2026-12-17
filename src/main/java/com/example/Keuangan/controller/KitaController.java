@@ -63,10 +63,7 @@ public class KitaController {
     public record Entry(@NotNull Kind jenis, @NotBlank @Size(max=500) String judul, @NotNull LocalDate tanggal,
                         @NotNull @PositiveOrZero @Digits(integer=17,fraction=2) BigDecimal jumlah, Long induk, String foto) {}
 
-    @PostMapping("/entries")
-    @Transactional
-    public void add(@Valid @RequestBody Entry e) {
-        long id = member();
+    private void validateEntry(long id, Entry e) {
         var kind = e.jenis();
         if (EnumSet.of(Kind.MASUK, Kind.KELUAR, Kind.SETOR, Kind.IMPIAN, Kind.HADIAH, Kind.TANTANGAN).contains(kind)
                 && e.jumlah().signum() == 0) throw new IllegalArgumentException("Nominal harus positif");
@@ -79,8 +76,42 @@ public class KitaController {
                 """, Integer.class, e.induk(), id) != 1)
                 throw new IllegalArgumentException("Target tidak tersedia");
         } else if (e.induk()!=null) throw new IllegalArgumentException("Referensi tidak valid");
+    }
+
+    private void requireEditable(long entryId, long memberId) {
+        Integer allowed = db.queryForObject("""
+            select count(*) from cerita c left join cerita parent on c.induk=parent.id
+            where c.id=? and (c.anggota=? or (c.jenis not in ('HADIAH','PESAN') and coalesce(parent.jenis,'')<>'HADIAH'))
+            """, Integer.class, entryId, memberId);
+        if (allowed == null || allowed != 1) throw new IllegalArgumentException("Catatan tidak ditemukan");
+    }
+
+    @PostMapping("/entries")
+    @Transactional
+    public void add(@Valid @RequestBody Entry e) {
+        long id = member();
+        validateEntry(id, e);
         db.update("insert into cerita(anggota,jenis,judul,tanggal,jumlah,induk,foto) values(?,?,?,?,?,?,?)",
-                id, kind.name(), e.judul().trim(), e.tanggal(), e.jumlah(), e.induk(), photo(e.foto()));
+                id, e.jenis().name(), e.judul().trim(), e.tanggal(), e.jumlah(), e.induk(), photo(e.foto()));
+    }
+
+    @PutMapping("/entries/{id}")
+    @Transactional
+    public void update(@PathVariable long id, @Valid @RequestBody Entry e) {
+        long me = member();
+        requireEditable(id, me);
+        validateEntry(me, e);
+        db.update("update cerita set judul=?, tanggal=?, jumlah=?, foto=? where id=?",
+                e.judul().trim(), e.tanggal(), e.jumlah(), photo(e.foto()), id);
+    }
+
+    @DeleteMapping("/entries/{id}")
+    @Transactional
+    public void delete(@PathVariable long id) {
+        long me = member();
+        requireEditable(id, me);
+        db.update("delete from cerita where induk=?", id);
+        db.update("delete from cerita where id=?", id);
     }
 
     @PutMapping("/heart/{id}")

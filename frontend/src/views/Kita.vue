@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PeriodSummary from '@/components/charts/PeriodSummary.vue';
 import { computed, ref, onMounted, onUnmounted } from 'vue';
-import { HeartIcon, PlusIcon, Cog6ToothIcon, ArrowPathIcon } from '@heroicons/vue/24/outline';
+import { HeartIcon, PlusIcon, Cog6ToothIcon, ArrowPathIcon, PencilSquareIcon, TrashIcon } from '@heroicons/vue/24/outline';
 import { api, apiErrorMessage } from '@/services/api';
 import { formatCurrency as money } from '@/utils/format';
 import Modal from '@/components/ui/Modal.vue';
@@ -37,6 +37,9 @@ const error = ref('');
 const photoBusy = ref(false);
 const settings = ref(false);
 const creating = ref(false);
+const editingId = ref<number|null>(null);
+const deleting = ref<Entry|null>(null);
+const canManage = (item:Entry) => item.anggota===room.value.me || !['HADIAH','PESAN'].includes(item.jenis);
 const dateKey = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date());
 const today = ref(dateKey());
 const month = ref(today.value.slice(0,7));
@@ -62,8 +65,15 @@ const blank = (jenis:Kind,induk:number|null=null) => ({jenis,induk,judul:'',tang
 const draft = ref(blank('MASUK'));
 function open(kind:Kind, parent?:Entry) {
   error.value='';
+  editingId.value=null;
   draft.value=blank(kind,parent?.id);
   if(parent) draft.value.judul='Setoran untuk '+parent.judul.slice(0,460);
+  creating.value=true;
+}
+function edit(item:Entry) {
+  error.value='';
+  editingId.value=item.id;
+  draft.value={jenis:item.jenis,induk:item.induk,judul:item.judul,tanggal:item.tanggal,jumlah:item.jumlah,foto:item.foto||''};
   creating.value=true;
 }
 function editProfile() {
@@ -95,8 +105,17 @@ async function saveProfile() {
   await load();
 }
 async function save() {
-  await api.kita('/entries','POST',{...draft.value,jumlah:draft.value.jumlah||0});
+  const payload={...draft.value,jumlah:draft.value.jumlah||0};
+  if(editingId.value!==null) await api.kita('/entries/'+editingId.value,'PUT',payload);
+  else await api.kita('/entries','POST',payload);
   creating.value=false;
+  editingId.value=null;
+  await load();
+}
+async function remove() {
+  if(!deleting.value) return;
+  await api.kita('/entries/'+deleting.value.id,'DELETE');
+  deleting.value=null;
   await load();
 }
 async function react(id:number) {
@@ -200,8 +219,17 @@ onUnmounted(()=>clearInterval(timer));
     <div v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <article v-for="item in rows" :key="item.id" class="panel p-5 min-w-0">
         <img v-if="item.foto" :src="item.foto" class="w-full rounded-xl aspect-video object-cover mb-4" alt="Foto cerita"/>
-        <div class="flex justify-between gap-2 text-xs text-gray-500 dark:text-gray-300">
-          <span>{{ kinds[item.jenis] }} · {{ person(item.anggota)?.nama }}</span><span>{{ display(item.tanggal) }}</span>
+        <div class="flex justify-between items-start gap-2 text-xs text-gray-500 dark:text-gray-300">
+          <span>{{ kinds[item.jenis] }} · {{ person(item.anggota)?.nama }}</span>
+          <div class="flex items-center gap-1 shrink-0">
+            <span>{{ display(item.tanggal) }}</span>
+            <button v-if="canManage(item)" type="button" @click="edit(item)" class="icon-button w-8 h-8" aria-label="Edit catatan" title="Edit">
+              <PencilSquareIcon class="w-4 h-4"/>
+            </button>
+            <button v-if="canManage(item)" type="button" @click="error=''; deleting=item" class="icon-button w-8 h-8 hover:text-red-600 dark:hover:text-red-400" aria-label="Hapus catatan" title="Hapus">
+              <TrashIcon class="w-4 h-4"/>
+            </button>
+          </div>
         </div>
         <h3 class="font-semibold text-lg my-3 whitespace-pre-line break-words">{{ item.judul }}</h3>
         <template v-if="isGoal(item.jenis)">
@@ -229,7 +257,7 @@ onUnmounted(()=>clearInterval(timer));
         <Button type="submit" :disabled="busy||photoBusy">Simpan profil</Button>
       </form>
     </Modal>
-    <Modal v-model="creating" :title="kinds[draft.jenis]">
+    <Modal v-model="creating" :title="(editingId!==null?'Edit ':'')+kinds[draft.jenis]">
       <form class="space-y-4" @submit.prevent="run(save)">
         <label>{{ draft.jenis==='PESAN'?'Pesan untuk pasangan':'Judul atau catatan' }}
           <textarea class="field" rows="3" required maxlength="500" v-model="draft.judul"/>
@@ -245,8 +273,18 @@ onUnmounted(()=>clearInterval(timer));
           <input type="file" class="block text-xs mt-2 max-w-full" accept="image/*" @change="photo($event,draft)"/>
         </label>
         <p role="alert">{{ error }}</p>
-        <Button type="submit" :disabled="busy||photoBusy">{{ draft.jenis==='PESAN'?'Kirim surat':'Simpan' }}</Button>
+        <Button type="submit" :disabled="busy||photoBusy">{{ editingId!==null?'Simpan perubahan':draft.jenis==='PESAN'?'Kirim surat':'Simpan' }}</Button>
       </form>
+    </Modal>
+    <Modal :model-value="deleting!==null" title="Hapus catatan" size="sm" @update:model-value="deleting=null">
+      <p class="text-sm text-gray-700 dark:text-gray-300 mb-4">
+        Hapus catatan <strong>{{ deleting?.judul }}</strong>? Tindakan ini tidak dapat dibatalkan.
+      </p>
+      <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-400 mb-3">{{ error }}</p>
+      <div class="flex justify-end gap-2">
+        <Button variant="secondary" @click="deleting=null">Batal</Button>
+        <Button variant="danger" :loading="busy" @click="run(remove)">Hapus</Button>
+      </div>
     </Modal>
   </main>
 </template>
