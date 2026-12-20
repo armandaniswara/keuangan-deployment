@@ -1,6 +1,6 @@
 # Dashboard Keuangan Pribadi
 
-Vue 3, Spring Boot 4.0.10 (Java 25), PostgreSQL 16 dan Redis 7.
+Vue 3, Spring Boot 4.0.11 (Java 25), PostgreSQL 16 dan Redis 7.
 
 ## Keamanan dan rilis
 

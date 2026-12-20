@@ -60,7 +60,7 @@ const walletCategories = computed(() => {
   for (const item of room.value.items) {
     if ((item.jenis === 'MASUK' || item.jenis === 'KELUAR') && item.kategori) names.add(item.kategori);
   }
-  return [...names].sort();
+  return [...names].sort((a, b) => a.localeCompare(b, 'id-ID'));
 });
 const filteredWalletRows = computed(() => {
   let result = rows.value;
