@@ -20,7 +20,7 @@ public class KitaPreview {
             "--spring.sql.init.mode=always",
             "--spring.config.import=optional:file:./kita-local.properties",
             "--kita.mail.enabled=false","--kita.mail.invites=false",
-            "--spring.sql.init.data-locations=classpath:kita-preview.sql,classpath:db/migration/V4__Seed_default_kategori.sql,classpath:db/migration/V6__Kita.sql,classpath:db/migration/V7__Google_members.sql",
+            "--spring.sql.init.data-locations=classpath:kita-preview.sql,classpath:db/migration/V4__Seed_default_kategori.sql,classpath:db/migration/V6__Kita.sql,classpath:db/migration/V7__Google_members.sql,classpath:db/migration/V8__Kita_categories_and_transfer.sql,classpath:db/migration/V9__Savings_and_usd_rate.sql,classpath:db/migration/V10__Auto_split_and_budget_alerts.sql,classpath:db/migration/V11__Feature_notes.sql",
             "--spring.jpa.show-sql=false","--management.health.redis.enabled=false",
             "--app.jwt.secret="+java.util.UUID.randomUUID()+java.util.UUID.randomUUID());
     }

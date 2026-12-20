@@ -5,10 +5,12 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.sql.Types;
 import java.time.*;
 import java.util.*;
 
@@ -61,7 +63,25 @@ public class KitaController {
 
     public enum Kind { MASUK, KELUAR, IMPIAN, SETOR, PESAN, KENCAN, KENANGAN, HADIAH, TANTANGAN }
     public record Entry(@NotNull Kind jenis, @NotBlank @Size(max=500) String judul, @NotNull LocalDate tanggal,
-                        @NotNull @PositiveOrZero @Digits(integer=17,fraction=2) BigDecimal jumlah, Long induk, String foto) {}
+                        @NotNull @PositiveOrZero @Digits(integer=17,fraction=2) BigDecimal jumlah, Long induk, String foto,
+                        Long kategoriId, String kategori, Boolean ambilDariPribadi) {
+        public Entry(Kind jenis, String judul, LocalDate tanggal, BigDecimal jumlah, Long induk, String foto) {
+            this(jenis, judul, tanggal, jumlah, induk, foto, null, null, null);
+        }
+    }
+
+    private String resolveCategoryName(Long kategoriId, String fallback) {
+        if (kategoriId != null) {
+            var names = db.queryForList("select nama from kategori where id=?", String.class, kategoriId);
+            if (!names.isEmpty()) return names.getFirst();
+        }
+        return (fallback == null || fallback.isBlank()) ? null : fallback.trim();
+    }
+
+    private static String transferDescription(String judul) {
+        String desc = "Transfer ke Dompet Kita: " + judul.trim();
+        return desc.length() > 255 ? desc.substring(0, 255) : desc;
+    }
 
     private void validateEntry(long id, Entry e) {
         var kind = e.jenis();
@@ -91,8 +111,33 @@ public class KitaController {
     public void add(@Valid @RequestBody Entry e) {
         long id = member();
         validateEntry(id, e);
-        db.update("insert into cerita(anggota,jenis,judul,tanggal,jumlah,induk,foto) values(?,?,?,?,?,?,?)",
-                id, e.jenis().name(), e.judul().trim(), e.tanggal(), e.jumlah(), e.induk(), photo(e.foto()));
+        String kategoriNama = resolveCategoryName(e.kategoriId(), e.kategori());
+        Long sumberTransaksiId = null;
+        if (e.jenis() == Kind.MASUK && Boolean.TRUE.equals(e.ambilDariPribadi())) {
+            var keyHolder = new GeneratedKeyHolder();
+            var now = LocalDateTime.now();
+            db.update(con -> {
+                var ps = con.prepareStatement(
+                        "insert into transaksi(user_id,tanggal,jenis,kategori,kategori_id,deskripsi,jumlah,created_at,updated_at) values(?,?,?,?,?,?,?,?,?)",
+                        new String[]{"id"}
+                );
+                ps.setLong(1, id);
+                ps.setObject(2, e.tanggal());
+                ps.setString(3, "PENGELUARAN");
+                ps.setString(4, kategoriNama != null ? kategoriNama : "Dompet Kita");
+                if (e.kategoriId() != null) ps.setLong(5, e.kategoriId()); else ps.setNull(5, Types.BIGINT);
+                ps.setString(6, transferDescription(e.judul()));
+                ps.setBigDecimal(7, e.jumlah());
+                ps.setObject(8, now);
+                ps.setObject(9, now);
+                return ps;
+            }, keyHolder);
+            var key = keyHolder.getKey();
+            if (key != null) sumberTransaksiId = key.longValue();
+        }
+        db.update("insert into cerita(anggota,jenis,judul,tanggal,jumlah,induk,foto,kategori_id,kategori,sumber_transaksi_id) values(?,?,?,?,?,?,?,?,?,?)",
+                id, e.jenis().name(), e.judul().trim(), e.tanggal(), e.jumlah(), e.induk(), photo(e.foto()),
+                e.kategoriId(), kategoriNama, sumberTransaksiId);
     }
 
     @PutMapping("/entries/{id}")
@@ -101,8 +146,15 @@ public class KitaController {
         long me = member();
         requireEditable(id, me);
         validateEntry(me, e);
-        db.update("update cerita set judul=?, tanggal=?, jumlah=?, foto=? where id=?",
-                e.judul().trim(), e.tanggal(), e.jumlah(), photo(e.foto()), id);
+        String kategoriNama = resolveCategoryName(e.kategoriId(), e.kategori());
+        db.update("update cerita set judul=?, tanggal=?, jumlah=?, foto=?, kategori_id=?, kategori=? where id=?",
+                e.judul().trim(), e.tanggal(), e.jumlah(), photo(e.foto()), e.kategoriId(), kategoriNama, id);
+        Long sumberId = db.queryForObject("select sumber_transaksi_id from cerita where id=?", Long.class, id);
+        if (sumberId != null) {
+            db.update("update transaksi set tanggal=?, deskripsi=?, jumlah=?, kategori=?, kategori_id=?, updated_at=? where id=?",
+                    e.tanggal(), transferDescription(e.judul()), e.jumlah(),
+                    kategoriNama != null ? kategoriNama : "Dompet Kita", e.kategoriId(), LocalDateTime.now(), sumberId);
+        }
     }
 
     @DeleteMapping("/entries/{id}")
@@ -110,8 +162,12 @@ public class KitaController {
     public void delete(@PathVariable long id) {
         long me = member();
         requireEditable(id, me);
+        Long sumberId = db.queryForObject("select sumber_transaksi_id from cerita where id=?", Long.class, id);
         db.update("delete from cerita where induk=?", id);
         db.update("delete from cerita where id=?", id);
+        if (sumberId != null) {
+            db.update("delete from transaksi where id=?", sumberId);
+        }
     }
 
     @PutMapping("/heart/{id}")
@@ -122,7 +178,7 @@ public class KitaController {
 
     public record Person(long id, String nama, String foto) {}
     public record Item(long id,long anggota,String jenis,String judul,LocalDate tanggal,BigDecimal jumlah,
-                       Long induk,String foto,boolean disukai) {}
+                       Long induk,String foto,boolean disukai,Long kategoriId,String kategori,Long sumberTransaksiId) {}
 
     @GetMapping
     public Map<String,Object> dashboard() {
@@ -139,7 +195,9 @@ public class KitaController {
             order by c.tanggal desc,c.id desc
             """, (r,n) -> new Item(r.getLong("id"),r.getLong("anggota"),r.getString("jenis"),
                 r.getString("judul"),r.getObject("tanggal",LocalDate.class),r.getBigDecimal("jumlah"),
-                r.getObject("induk",Long.class),r.getString("foto"),r.getBoolean("disukai")), id,today());
+                r.getObject("induk",Long.class),r.getString("foto"),r.getBoolean("disukai"),
+                r.getObject("kategori_id",Long.class),r.getString("kategori"),
+                r.getObject("sumber_transaksi_id",Long.class)), id,today());
         var start = db.queryForObject("select mulai from kita where id=1", LocalDate.class);
         return Map.of("canInvite","admin".equals(current.getUser().getUsername()) && mail.canInvite(),"me",id,"people",people,"items",items,"start",start==null?"":start.toString());
     }

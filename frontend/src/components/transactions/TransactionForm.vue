@@ -6,7 +6,8 @@ import FormInput from '@/components/ui/Input.vue';
 import { CheckIcon } from '@heroicons/vue/24/outline';
 import { categoryIcon } from './categoryIcons';
 import { useTransactionStore } from '@/stores/transactions';
-import type { TransactionFormData } from '@/types';
+import { formatCurrency as money } from '@/utils/format';
+import type { AllocationRule, TransactionFormData } from '@/types';
 
 interface Props {
   modelValue: boolean;
@@ -14,6 +15,7 @@ interface Props {
   saveError: string;
   isEditing?: boolean;
   initialData?: TransactionFormData | null;
+  splitRules?: AllocationRule[];
 }
 
 interface Emits {
@@ -30,8 +32,27 @@ function emptyForm(): TransactionFormData {
   return {
     title: '', amount: 0, type: 'PENGELUARAN', category: '', categoryId: null, description: '',
     date: [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-'),
+    autoSplit: false,
   };
 }
+const DEFAULT_SPLIT_RULES: AllocationRule[] = [
+  { namaKantong: 'Kebutuhan', peran: 'KEBUTUHAN', mode: 'PERSEN', nilai: 50, aktif: true },
+  { namaKantong: 'Keinginan', peran: 'KEINGINAN', mode: 'PERSEN', nilai: 30, aktif: true },
+  { namaKantong: 'Tabungan', peran: 'TABUNGAN', mode: 'PERSEN', nilai: 20, aktif: true },
+];
+const activeRules = computed(() =>
+  (props.splitRules?.length ? props.splitRules : DEFAULT_SPLIT_RULES).filter(r => r.aktif)
+);
+const previewSplits = computed(() => {
+  const amt = Number(form.value.amount || 0);
+  let remaining = amt;
+  return activeRules.value.map(r => {
+    const raw = r.mode === 'PERSEN' ? Math.round((amt * r.nilai) / 100) : r.nilai;
+    const nominal = Math.max(0, Math.min(remaining, raw));
+    remaining = Math.max(0, remaining - nominal);
+    return { ...r, nominal };
+  });
+});
 const form = ref(emptyForm());
 const errors = ref<Partial<Record<keyof TransactionFormData, string>>>({});
 const types = { PEMASUKAN: 'Pemasukan', PENGELUARAN: 'Pengeluaran' } as const;
@@ -132,6 +153,22 @@ watch(() => props.modelValue, open => {
           :error="errors.date"
           required
         />
+      </div>
+
+      <div v-if="form.type === 'PEMASUKAN' && !props.isEditing" class="rounded-xl border border-gray-200 dark:border-gray-700 p-3.5 space-y-2.5">
+        <label class="flex items-center gap-2.5 text-sm font-medium cursor-pointer select-none">
+          <input type="checkbox" v-model="form.autoSplit" class="w-4 h-4 rounded cursor-pointer" />
+          <span>Terapkan Auto-Split ke Kantong Anggaran</span>
+        </label>
+        <div v-if="form.autoSplit" class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+          <div v-for="(s, idx) in previewSplits" :key="idx"
+            class="rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2 text-xs tabular-nums">
+            <p class="text-gray-500 dark:text-gray-300">
+              {{ s.namaKantong }} ({{ s.mode === 'PERSEN' ? `${s.nilai}%` : 'Tetap' }})
+            </p>
+            <p class="font-semibold text-sm mt-0.5">{{ money(s.nominal) }}</p>
+          </div>
+        </div>
       </div>
 
       <div>

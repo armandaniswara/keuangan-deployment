@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import PeriodSummary from '@/components/charts/PeriodSummary.vue';
+import FinanceCharts from '@/components/charts/FinanceCharts.vue';
 import { computed, ref, onMounted, onUnmounted } from 'vue';
-import { HeartIcon, PlusIcon, Cog6ToothIcon, ArrowPathIcon, PencilSquareIcon, TrashIcon } from '@heroicons/vue/24/outline';
+import { HeartIcon, PlusIcon, Cog6ToothIcon, ArrowPathIcon, PencilSquareIcon, TrashIcon, ArrowDownLeftIcon, ArrowUpRightIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
 import { api, apiErrorMessage } from '@/services/api';
+import { useTransactionStore } from '@/stores/transactions';
 import { formatCurrency as money } from '@/utils/format';
+import type { AllocationRule, Bulanan, KategoriTotal } from '@/types';
 import Modal from '@/components/ui/Modal.vue';
 import Button from '@/components/ui/Button.vue';
+import SavingsPanel from '@/components/ui/SavingsPanel.vue';
+import BudgetAlertBar from '@/components/charts/BudgetAlertBar.vue';
+
+const store = useTransactionStore();
 
 const kinds = {
   MASUK:'Uang masuk', KELUAR:'Uang keluar', IMPIAN:'Impian', SETOR:'Setoran',
@@ -15,7 +22,8 @@ type Kind = keyof typeof kinds;
 interface Person { id:number; nama:string; foto:string }
 interface Entry {
   id:number; anggota:number; jenis:Kind; judul:string; jumlah:number; induk:number|null;
-  tanggal:string; foto:string; disukai:boolean
+  tanggal:string; foto:string; disukai:boolean;
+  kategoriId?:number|null; kategori?:string|null; sumberTransaksiId?:number|null;
 }
 interface Room { canInvite?:boolean; people:Person[]; items:Entry[]; me:number; start:string }
 const sections: { name:string; types:Kind[] }[] = [
@@ -43,11 +51,69 @@ const canManage = (item:Entry) => item.anggota===room.value.me || !['HADIAH','PE
 const dateKey = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date());
 const today = ref(dateKey());
 const month = ref(today.value.slice(0,7));
+const searchQuery = ref('');
+const filterKind = ref<'ALL'|'MASUK'|'KELUAR'>('ALL');
+const filterCategory = ref('');
 const rows = computed(() => room.value.items.filter(i => section.value.types.includes(i.jenis)));
+const walletCategories = computed(() => {
+  const names = new Set<string>();
+  for (const item of room.value.items) {
+    if ((item.jenis === 'MASUK' || item.jenis === 'KELUAR') && item.kategori) names.add(item.kategori);
+  }
+  return [...names].sort();
+});
+const filteredWalletRows = computed(() => {
+  let result = rows.value;
+  if (filterKind.value !== 'ALL') result = result.filter(i => i.jenis === filterKind.value);
+  if (filterCategory.value) result = result.filter(i => (i.kategori || 'Lainnya') === filterCategory.value);
+  if (searchQuery.value.trim()) {
+    const q = searchQuery.value.trim().toLowerCase();
+    result = result.filter(i =>
+      i.judul.toLowerCase().includes(q) ||
+      (i.kategori || '').toLowerCase().includes(q) ||
+      (person(i.anggota)?.nama || '').toLowerCase().includes(q)
+    );
+  }
+  return result;
+});
 const monthly = computed(() => room.value.items.filter(i => i.tanggal.startsWith(month.value)));
 const total = (kind:Kind, list=room.value.items) => list.filter(i=>i.jenis===kind).reduce((s,i)=>s+i.jumlah,0);
 const ledger = computed(()=>room.value.items.filter(e=>e.jenis==='MASUK'||e.jenis==='KELUAR')
   .map(e=>({date:e.tanggal,amount:e.jumlah,income:e.jenis==='MASUK',title:e.judul})));
+const kitaMonthly = computed<Bulanan>(() => {
+  const base = new Date(today.value + 'T12:00:00Z');
+  const keys: string[] = [];
+  const labels: string[] = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() - i, 1));
+    keys.push(d.toISOString().slice(0, 7));
+    labels.push(d.toLocaleDateString('id-ID', { month: 'short', timeZone: 'UTC' }));
+  }
+  const pemasukan = keys.map(k => room.value.items
+    .filter(e => e.jenis === 'MASUK' && e.tanggal.startsWith(k))
+    .reduce((s, e) => s + Number(e.jumlah), 0));
+  const pengeluaran = keys.map(k => room.value.items
+    .filter(e => e.jenis === 'KELUAR' && e.tanggal.startsWith(k))
+    .reduce((s, e) => s + Number(e.jumlah), 0));
+  return { labels, pemasukan, pengeluaran };
+});
+const kitaCategories = computed<KategoriTotal[]>(() => {
+  const map = new Map<string, KategoriTotal>();
+  for (const e of room.value.items) {
+    if (e.jenis !== 'MASUK' && e.jenis !== 'KELUAR') continue;
+    const jenis = e.jenis === 'MASUK' ? 'PEMASUKAN' : 'PENGELUARAN';
+    const kategori = e.kategori || 'Lainnya';
+    const key = jenis + ':' + kategori;
+    const prev = map.get(key);
+    if (prev) prev.total += Number(e.jumlah);
+    else map.set(key, { kategori, jenis, total: Number(e.jumlah) });
+  }
+  return [...map.values()];
+});
+const formCategories = computed(() => {
+  const target = draft.value.jenis === 'MASUK' ? 'PEMASUKAN' : 'PENGELUARAN';
+  return store.categories.filter(k => k.aktif && k.jenis === target);
+});
 const balance = computed(()=>total('MASUK')-total('KELUAR'));
 const saved = (item:Entry) => total('SETOR',room.value.items.filter(i=>i.induk===item.id));
 const person = (id:number) => room.value.people.find(p=>p.id===id);
@@ -61,8 +127,30 @@ const anniversary = computed(()=>{
   return days(today.value,year+start.slice(4));
 });
 const isGoal = (k:Kind) => ['IMPIAN','HADIAH','TANTANGAN'].includes(k);
-const blank = (jenis:Kind,induk:number|null=null) => ({jenis,induk,judul:'',tanggal:today.value,jumlah:null as number|null,foto:''});
+const DEFAULT_SPLIT_RULES: AllocationRule[] = [
+  { namaKantong: 'Kebutuhan', peran: 'KEBUTUHAN', mode: 'PERSEN', nilai: 50, aktif: true },
+  { namaKantong: 'Keinginan', peran: 'KEINGINAN', mode: 'PERSEN', nilai: 30, aktif: true },
+  { namaKantong: 'Tabungan', peran: 'TABUNGAN', mode: 'PERSEN', nilai: 20, aktif: true },
+];
+const kitaSplitRules = ref<AllocationRule[]>([]);
+const kitaSavingsPanel = ref<InstanceType<typeof SavingsPanel> | null>(null);
+const kitaBudgetBar = ref<InstanceType<typeof BudgetAlertBar> | null>(null);
+const blank = (jenis:Kind,induk:number|null=null) => ({
+  jenis, induk, judul:'', tanggal:today.value, jumlah:null as number|null, foto:'',
+  kategoriId:null as number|null, ambilDariPribadi: jenis === 'MASUK', autoSplit: false,
+});
 const draft = ref(blank('MASUK'));
+const kitaPreviewSplits = computed(() => {
+  const amt = Number(draft.value.jumlah || 0);
+  let remaining = amt;
+  const rules = (kitaSplitRules.value.length ? kitaSplitRules.value : DEFAULT_SPLIT_RULES).filter(r => r.aktif);
+  return rules.map(r => {
+    const raw = r.mode === 'PERSEN' ? Math.round((amt * r.nilai) / 100) : r.nilai;
+    const nominal = Math.max(0, Math.min(remaining, raw));
+    remaining = Math.max(0, remaining - nominal);
+    return { ...r, nominal };
+  });
+});
 function open(kind:Kind, parent?:Entry) {
   error.value='';
   editingId.value=null;
@@ -73,7 +161,11 @@ function open(kind:Kind, parent?:Entry) {
 function edit(item:Entry) {
   error.value='';
   editingId.value=item.id;
-  draft.value={jenis:item.jenis,induk:item.induk,judul:item.judul,tanggal:item.tanggal,jumlah:item.jumlah,foto:item.foto||''};
+  draft.value={
+    jenis:item.jenis, induk:item.induk, judul:item.judul, tanggal:item.tanggal,
+    jumlah:item.jumlah, foto:item.foto||'',
+    kategoriId:item.kategoriId ?? null, ambilDariPribadi: Boolean(item.sumberTransaksiId), autoSplit: false,
+  };
   creating.value=true;
 }
 function editProfile() {
@@ -84,7 +176,11 @@ function editProfile() {
 }
 async function load() {
   today.value=dateKey();
-  room.value=await api.kita<Room>();
+  const [data] = await Promise.all([
+    api.kita<Room>(),
+    store.categories.length ? Promise.resolve() : store.fetchCategories().catch(() => {}),
+  ]);
+  room.value=data;
 }
 async function run(task:()=>Promise<void>) {
   if(busy.value) return;
@@ -106,17 +202,25 @@ async function saveProfile() {
 }
 async function save() {
   const payload={...draft.value,jumlah:draft.value.jumlah||0};
+  const isNewMasukSplit = editingId.value===null && draft.value.jenis==='MASUK' && draft.value.autoSplit && payload.jumlah > 0;
   if(editingId.value!==null) await api.kita('/entries/'+editingId.value,'PUT',payload);
   else await api.kita('/entries','POST',payload);
+  if(isNewMasukSplit) {
+    await api.anggaran('/terapkan','POST',{lingkup:'KITA',jumlah:payload.jumlah,tanggal:draft.value.tanggal});
+  }
   creating.value=false;
   editingId.value=null;
   await load();
+  void kitaSavingsPanel.value?.load();
+  void kitaBudgetBar.value?.load();
 }
 async function remove() {
   if(!deleting.value) return;
   await api.kita('/entries/'+deleting.value.id,'DELETE');
   deleting.value=null;
   await load();
+  void kitaSavingsPanel.value?.load();
+  void kitaBudgetBar.value?.load();
 }
 async function react(id:number) {
   await api.kita('/heart/'+id,'PUT');
@@ -204,7 +308,10 @@ onUnmounted(()=>clearInterval(timer));
         <input v-if="!section.types.length" class="field" type="month" aria-label="Bulan rekap" v-model="month"/>
       </div>
     </section>
+    <SavingsPanel v-if="section.types[0]==='MASUK'" ref="kitaSavingsPanel" lingkup="KITA" />
+    <BudgetAlertBar v-if="section.types[0]==='MASUK'" ref="kitaBudgetBar" lingkup="KITA" @updated="r => kitaSplitRules = r" />
     <PeriodSummary v-if="section.types[0]==='MASUK'" :rows="ledger" shared />
+    <FinanceCharts v-if="section.types[0]==='MASUK'" :monthly="kitaMonthly" :categories="kitaCategories" period="Dompet kita" />
     <div v-if="!section.types.length" class="grid gap-4 sm:grid-cols-3">
       <article v-for="k in ['MASUK','KELUAR','SETOR','KENCAN','KENANGAN','PESAN'] as Kind[]" :key="k" class="panel p-6">
         <p class="text-sm">{{ kinds[k] }}</p>
@@ -216,6 +323,91 @@ onUnmounted(()=>clearInterval(timer));
       <p class="font-medium">Belum ada catatan di sini.</p>
       <button class="text-sm mt-2 text-primary-600 dark:text-primary-200 underline underline-offset-4" @click="open(section.types[0]!)">Tambah {{ kinds[section.types[0]!].toLowerCase() }} pertama</button>
     </div>
+    <section v-else-if="section.types[0]==='MASUK'" class="panel overflow-hidden">
+      <div class="px-4 sm:px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <h3 class="text-lg font-semibold tracking-tight">Riwayat dompet kita</h3>
+          <span class="text-xs text-gray-500 dark:text-gray-300">{{ filteredWalletRows.length }} catatan</span>
+        </div>
+        <div class="grid grid-cols-2 sm:flex gap-2 w-full lg:w-auto">
+          <div class="relative col-span-2 min-w-0 flex-1 sm:w-56">
+            <MagnifyingGlassIcon class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500" aria-hidden="true" />
+            <input type="search" aria-label="Cari catatan dompet kita" v-model="searchQuery" placeholder="Cari catatan..."
+              class="field mt-0 pl-10 py-2" />
+          </div>
+          <select aria-label="Filter jenis dompet kita" v-model="filterKind" class="field mt-0 w-auto px-3 py-2">
+            <option value="ALL">Semua jenis</option>
+            <option value="MASUK">Uang masuk</option>
+            <option value="KELUAR">Uang keluar</option>
+          </select>
+          <select aria-label="Filter kategori dompet kita" v-model="filterCategory" class="field mt-0 w-auto px-3 py-2 sm:max-w-[180px]">
+            <option value="">Semua kategori</option>
+            <option v-for="cat in walletCategories" :key="cat" :value="cat">{{ cat }}</option>
+          </select>
+        </div>
+      </div>
+      <div v-if="!filteredWalletRows.length" class="py-10 px-5 text-center text-sm text-gray-500 dark:text-gray-300">
+        <p>Tidak ada catatan yang cocok dengan filter.</p>
+        <button type="button" class="mt-2 text-primary-600 dark:text-primary-200 underline underline-offset-4 cursor-pointer"
+          @click="searchQuery=''; filterKind='ALL'; filterCategory=''">Reset filter</button>
+      </div>
+      <div v-else class="overflow-x-auto">
+        <table class="kita-table w-full text-left text-sm">
+          <thead class="bg-gray-50 dark:bg-gray-900/40 text-gray-600 dark:text-gray-300 text-xs">
+            <tr>
+              <th>Transaksi</th>
+              <th class="hidden md:table-cell">Kategori</th>
+              <th class="hidden md:table-cell">Tanggal</th>
+              <th class="hidden lg:table-cell">Oleh</th>
+              <th class="hidden lg:table-cell">Jenis</th>
+              <th class="text-right">Jumlah</th>
+              <th class="text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+            <tr v-for="item in filteredWalletRows" :key="item.id" class="hover:bg-gray-50 dark:hover:bg-gray-700/30">
+              <td>
+                <div class="flex items-center gap-2 sm:gap-3">
+                  <div class="grid place-items-center w-8 h-8 sm:w-9 sm:h-9 rounded-full shrink-0"
+                    :class="item.jenis==='MASUK' ? 'bg-pink-100 text-[#B72D70] dark:bg-pink-900/40 dark:text-pink-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'">
+                    <component :is="item.jenis==='MASUK' ? ArrowDownLeftIcon : ArrowUpRightIcon" class="w-[18px] h-[18px]" stroke-width="2" />
+                  </div>
+                  <div class="min-w-0 break-words">
+                    <p class="font-medium">{{ item.judul }}</p>
+                    <p class="md:hidden mt-0.5 text-xs text-gray-500 dark:text-gray-300">
+                      {{ item.kategori || 'Lainnya' }} · {{ display(item.tanggal) }} · {{ person(item.anggota)?.nama }}
+                    </p>
+                  </div>
+                </div>
+              </td>
+              <td class="hidden md:table-cell text-gray-600 dark:text-gray-300">{{ item.kategori || 'Lainnya' }}</td>
+              <td class="hidden md:table-cell text-gray-600 dark:text-gray-300 whitespace-nowrap">{{ display(item.tanggal) }}</td>
+              <td class="hidden lg:table-cell">{{ person(item.anggota)?.nama }}</td>
+              <td class="hidden lg:table-cell">
+                <span class="text-xs font-medium px-2.5 py-1 rounded-full"
+                  :class="item.jenis==='MASUK' ? 'bg-pink-100 text-[#B72D70] dark:bg-pink-900/40 dark:text-pink-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'">
+                  {{ kinds[item.jenis] }}
+                </span>
+              </td>
+              <td class="text-right font-semibold tabular-nums whitespace-nowrap max-sm:text-xs"
+                :class="item.jenis==='MASUK' ? 'text-[#B72D70] dark:text-pink-300' : 'text-gray-700 dark:text-gray-300'">
+                {{ item.jenis==='MASUK' ? '+' : '−' }}{{ money(item.jumlah) }}
+              </td>
+              <td>
+                <div class="flex justify-end">
+                  <button v-if="canManage(item)" type="button" @click="edit(item)" class="icon-button w-9 h-9 sm:w-10 sm:h-10" aria-label="Edit catatan" title="Edit">
+                    <PencilSquareIcon class="w-[18px] h-[18px]"/>
+                  </button>
+                  <button v-if="canManage(item)" type="button" @click="error=''; deleting=item" class="icon-button w-9 h-9 sm:w-10 sm:h-10 hover:text-red-600 dark:hover:text-red-400" aria-label="Hapus catatan" title="Hapus">
+                    <TrashIcon class="w-[18px] h-[18px]"/>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
     <div v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <article v-for="item in rows" :key="item.id" class="panel p-5 min-w-0">
         <img v-if="item.foto" :src="item.foto" class="w-full rounded-xl aspect-video object-cover mb-4" alt="Foto cerita"/>
@@ -266,6 +458,29 @@ onUnmounted(()=>clearInterval(timer));
         <label v-if="!['PESAN','KENANGAN'].includes(draft.jenis)">{{ isGoal(draft.jenis)?'Target':draft.jenis==='KENCAN'?'Budget':'Jumlah' }} (Rp)
           <input class="field" type="number" required :min="draft.jenis==='KENCAN'?0:1" v-model.number="draft.jumlah"/>
         </label>
+        <label v-if="draft.jenis==='MASUK' || draft.jenis==='KELUAR'">Kategori
+          <select class="field" aria-label="Kategori catatan" v-model="draft.kategoriId">
+            <option :value="null">Lainnya</option>
+            <option v-for="k in formCategories" :key="k.id" :value="k.id">{{ k.nama }}</option>
+          </select>
+        </label>
+        <label v-if="draft.jenis==='MASUK' && editingId===null" class="flex items-center gap-2.5 text-sm font-normal cursor-pointer select-none">
+          <input type="checkbox" v-model="draft.ambilDariPribadi" class="w-4 h-4 rounded accent-[#B72D70] cursor-pointer" />
+          <span>Ambil dari Dompet Pribadi (otomatis catat pengeluaran pribadi)</span>
+        </label>
+        <div v-if="draft.jenis==='MASUK' && editingId===null" class="rounded-xl border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+          <label class="flex items-center gap-2.5 text-sm font-normal cursor-pointer select-none">
+            <input type="checkbox" v-model="draft.autoSplit" class="w-4 h-4 rounded accent-[#B72D70] cursor-pointer" />
+            <span>Terapkan Auto-Split ke Kantong Anggaran</span>
+          </label>
+          <div v-if="draft.autoSplit" class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+            <div v-for="(s, idx) in kitaPreviewSplits" :key="idx"
+              class="rounded-lg bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 text-xs tabular-nums">
+              <p class="text-gray-500 dark:text-gray-300">{{ s.namaKantong }} ({{ s.mode==='PERSEN' ? `${s.nilai}%` : 'Tetap' }})</p>
+              <p class="font-semibold mt-0.5">{{ money(s.nominal) }}</p>
+            </div>
+          </div>
+        </div>
         <label>{{ draft.jenis==='PESAN'?'Buka pada':isGoal(draft.jenis)?'Target tanggal':'Tanggal' }}
           <input type="date" class="field" required v-model="draft.tanggal"/>
         </label>
@@ -293,6 +508,19 @@ onUnmounted(()=>clearInterval(timer));
 .avatar { @apply rounded-full bg-white/15 w-12 h-12 border-2 border-white/75 grid place-items-center object-cover font-semibold text-xl; }
 label { @apply block text-sm font-medium; }
 .field { @apply mt-1.5; }
+.kita-table th, .kita-table td { @apply px-2 sm:px-4 py-3; }
+.kita-table th { @apply font-medium; }
+.kita-table th:first-child, .kita-table td:first-child { @apply pl-4 sm:pl-6; }
+.kita-table th:last-child, .kita-table td:last-child { @apply pr-4 sm:pr-6; }
+@media(max-width:639px) {
+  .kita-table, .kita-table tbody { display:block; }
+  .kita-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .kita-table tr { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding:12px 16px 6px; gap:4px; }
+  .kita-table tr td { padding:0; min-width:0; overflow-wrap:anywhere; }
+  .kita-table td:first-child { grid-column:1/-1; }
+  .kita-table td:nth-child(6) { text-align:left; font-size:14px; }
+  .kita-table td:last-child button { width:44px; height:44px; }
+}
 @media(max-width:767px) {
   .couple { padding:1.1rem; border-radius:20px; overflow-wrap:anywhere; }
   .couple .avatar { width:36px; height:36px; font-size:16px; }

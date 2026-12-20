@@ -75,6 +75,18 @@ class ApiService {
     return (await this.client.request<T>({ url: '/kita' + path, method, data })).data;
   }
 
+  async tabungan<T>(path = '', method = 'GET', data?: unknown, params?: Record<string, unknown>): Promise<T> {
+    return (await this.client.request<T>({ url: '/tabungan' + path, method, data, params })).data;
+  }
+
+  async anggaran<T>(path = '', method = 'GET', data?: unknown, params?: Record<string, unknown>): Promise<T> {
+    return (await this.client.request<T>({ url: '/anggaran' + path, method, data, params })).data;
+  }
+
+  async notes<T>(path = '', method = 'GET', data?: unknown, params?: Record<string, unknown>): Promise<T> {
+    return (await this.client.request<T>({ url: '/notes' + path, method, data, params })).data;
+  }
+
   async logout(): Promise<void> {
     try {
       await this.client.post('/auth/logout');

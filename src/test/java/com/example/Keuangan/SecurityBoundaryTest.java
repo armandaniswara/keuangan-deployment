@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:boundary;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "spring.jpa.defer-datasource-initialization=true",
         "spring.sql.init.mode=always",
-        "spring.sql.init.data-locations=classpath:kita-preview.sql,classpath:db/migration/V4__Seed_default_kategori.sql,classpath:db/migration/V6__Kita.sql,classpath:db/migration/V7__Google_members.sql"
+        "spring.sql.init.data-locations=classpath:kita-preview.sql,classpath:db/migration/V4__Seed_default_kategori.sql,classpath:db/migration/V6__Kita.sql,classpath:db/migration/V7__Google_members.sql,classpath:db/migration/V8__Kita_categories_and_transfer.sql,classpath:db/migration/V9__Savings_and_usd_rate.sql,classpath:db/migration/V10__Auto_split_and_budget_alerts.sql,classpath:db/migration/V11__Feature_notes.sql"
 })
 @AutoConfigureMockMvc
 class SecurityBoundaryTest {

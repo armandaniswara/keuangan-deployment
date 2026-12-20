@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Bar } from 'vue-chartjs';
 import { Chart, BarElement, CategoryScale, LinearScale, Tooltip, type ChartOptions } from 'chart.js';
 import { ArrowDownLeftIcon, ArrowUpRightIcon, BanknotesIcon, QueueListIcon, ChevronLeftIcon, ChevronRightIcon } from '@heroicons/vue/24/outline';
@@ -8,12 +8,18 @@ import { formatCurrency as money } from '@/utils/format';
 
 Chart.register(BarElement, CategoryScale, LinearScale, Tooltip);
 interface Row { date:string; amount:number; income:boolean; title:string }
-const props = defineProps<{ rows:Row[]; shared?:boolean }>();
+const props = defineProps<{ rows:Row[]; shared?:boolean; month?:string }>();
 const { isDark } = useDarkMode();
 const period = ref<'day'|'week'|'month'|'year'>('month');
 const income = ref(true);
 const today = () => new Intl.DateTimeFormat('sv-SE',{ timeZone:'Asia/Jakarta' }).format(new Date());
 const anchor = ref(today());
+watch(() => props.month, (val) => {
+  if (val && /^\d{4}-\d{2}$/.test(val)) {
+    period.value = 'month';
+    anchor.value = val + '-01';
+  }
+}, { immediate: true });
 const key = (d:Date) => d.toISOString().slice(0,10);
 const date = (s:string) => new Date(s+'T12:00:00Z');
 const shift = (s:string,n:number) => key(new Date(+date(s)+n*86400000));

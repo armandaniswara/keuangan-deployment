@@ -18,6 +18,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.ExpectedCount;
@@ -39,8 +40,13 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 @DataJpaTest
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 @Sql(
-        scripts = {"classpath:db/migration/V6__Kita.sql", "classpath:db/migration/V7__Google_members.sql"},
+        scripts = {
+                "classpath:db/migration/V6__Kita.sql",
+                "classpath:db/migration/V7__Google_members.sql",
+                "classpath:db/migration/V8__Kita_categories_and_transfer.sql"
+        },
         executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS
 )
 class KitaRoomTest {
@@ -108,6 +114,46 @@ class KitaRoomTest {
         when(current.getUser()).thenReturn(admin);
         room.delete(gift);
         assertThat(db.queryForObject("select count(*) from cerita where id=? or induk=?", Integer.class, gift, gift)).isZero();
+    }
+
+    @Test void transferFromPersonalWalletCreatesUpdatesAndDeletesPairedTransaction() {
+        var admin = user("admin");
+        var current = mock(CurrentUser.class);
+        when(current.getUser()).thenReturn(admin);
+        var room = new KitaController(db, current, new KitaMail(db));
+
+        db.update("insert into kategori(nama,jenis,icon,warna,aktif) values('Tabungan','PEMASUKAN','banknotes','#405881',true)");
+        Long catId = db.queryForObject("select id from kategori where nama='Tabungan'", Long.class);
+
+        // 1. Add MASUK with ambilDariPribadi=true -> creates paired PENGELUARAN in transaksi
+        room.add(new Entry(Kind.MASUK, "Patungan Bulanan", today, BigDecimal.valueOf(500000), null, null, catId, null, true));
+        Long ceritaId = db.queryForObject("select id from cerita where judul='Patungan Bulanan'", Long.class);
+        Long txId = db.queryForObject("select sumber_transaksi_id from cerita where id=?", Long.class, ceritaId);
+        assertThat(txId).isNotNull();
+        assertThat(db.queryForObject("select kategori from cerita where id=?", String.class, ceritaId)).isEqualTo("Tabungan");
+        assertThat(db.queryForObject("select jenis from transaksi where id=?", String.class, txId)).isEqualTo("PENGELUARAN");
+        assertThat(db.queryForObject("select deskripsi from transaksi where id=?", String.class, txId))
+                .isEqualTo("Transfer ke Dompet Kita: Patungan Bulanan");
+        assertThat(db.queryForObject("select jumlah from transaksi where id=?", BigDecimal.class, txId))
+                .isEqualByComparingTo(BigDecimal.valueOf(500000));
+
+        // 2. Edit MASUK -> updates paired transaksi
+        room.update(ceritaId, new Entry(Kind.MASUK, "Patungan Revisi", today.minusDays(1), BigDecimal.valueOf(750000), null, null, catId, null, true));
+        assertThat(db.queryForObject("select deskripsi from transaksi where id=?", String.class, txId))
+                .isEqualTo("Transfer ke Dompet Kita: Patungan Revisi");
+        assertThat(db.queryForObject("select jumlah from transaksi where id=?", BigDecimal.class, txId))
+                .isEqualByComparingTo(BigDecimal.valueOf(750000));
+
+        // 3. Delete MASUK -> deletes paired transaksi
+        room.delete(ceritaId);
+        assertThat(db.queryForObject("select count(*) from cerita where id=?", Integer.class, ceritaId)).isZero();
+        assertThat(db.queryForObject("select count(*) from transaksi where id=?", Integer.class, txId)).isZero();
+
+        // 4. Add MASUK with ambilDariPribadi=false -> does not create transaksi
+        room.add(new Entry(Kind.MASUK, "Hadiah Tunai", today, BigDecimal.valueOf(100000), null, null, null, "Lainnya", false));
+        Long noTransferId = db.queryForObject("select id from cerita where judul='Hadiah Tunai'", Long.class);
+        assertThat(db.queryForObject("select sumber_transaksi_id from cerita where id=?", Long.class, noTransferId)).isNull();
+        assertThat(db.queryForObject("select count(*) from transaksi", Integer.class)).isZero();
     }
 
     @Test void invitationAndAutomaticNotificationsUseMockTransportAndCannotBeRepeated() {

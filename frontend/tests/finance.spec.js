@@ -37,9 +37,12 @@ import { Alert, Badge, Button, Card, Input, Modal, Select, StatCard } from '@/co
 import Brand from '@/components/ui/Brand.vue';
 import CardArtwork from '@/components/ui/CardArtwork.vue';
 import ThemeToggle from '@/components/ui/ThemeToggle.vue';
+import SavingsPanel from '@/components/ui/SavingsPanel.vue';
+import FeatureNotesModal from '@/components/ui/FeatureNotesModal.vue';
 import { categoryIcon } from '@/components/transactions/categoryIcons';
 import PeriodSummary from '@/components/charts/PeriodSummary.vue';
 import FinanceCharts from '@/components/charts/FinanceCharts.vue';
+import BudgetAlertBar from '@/components/charts/BudgetAlertBar.vue';
 import TransactionTable from '@/components/transactions/TransactionTable.vue';
 import TransactionForm from '@/components/transactions/TransactionForm.vue';
 import Login from '@/views/Login.vue';
@@ -317,16 +320,22 @@ describe('TransactionTable, TransactionForm, Views, and Router', () => {
     await inputs[0].trigger('input');
     inputs[1].element.value = '1500000';
     await inputs[1].trigger('input');
+    const splitCheckbox = form.find('input[type="checkbox"]');
+    await splitCheckbox.setValue(true);
+    expect(form.text()).toContain('750.000');
+    expect(form.text()).toContain('450.000');
+    expect(form.text()).toContain('300.000');
     await form.find('form').trigger('submit.prevent');
     expect(form.emitted('submit')?.[0]?.[0]).toMatchObject({
       title: 'Bonus Akhir Tahun',
       amount: 1500000,
       type: 'PEMASUKAN',
       categoryId: 1,
+      autoSplit: true,
     });
   });
 
-  it('mounts Login, Kita, Dashboard, and App with router navigation', async () => {
+  it('mounts Login, Kita, Dashboard, and App with router navigation', { timeout: 30000 }, async () => {
     vi.spyOn(api, 'googleClient').mockResolvedValue('');
     vi.spyOn(api, 'getCategories').mockResolvedValue(sampleCategories);
     vi.spyOn(api, 'getTransactions').mockResolvedValue([
@@ -340,6 +349,44 @@ describe('TransactionTable, TransactionForm, Views, and Router', () => {
     vi.spyOn(api, 'createTransaction').mockResolvedValue({
       id: 2, title: 'Kopi', amount: 25000, type: 'PENGELUARAN', categoryId: 2, category: 'Makan', description: '', date: todayIso,
     });
+    vi.spyOn(api, 'tabungan').mockResolvedValue({
+      kurs: { nilai: 16500, sumber: 'FRANKFURTER', updatedAt: todayIso + 'T10:00:00' },
+      totalSaldo: 5000000,
+      savedLocked: 1000000,
+      availableSaldo: 4000000,
+      items: [
+        {
+          id: 1, lingkup: 'PRIBADI', nama: 'Dana Darurat', targetDasarIdr: 10000000,
+          targetDisesuaikanIdr: 11000000, terkumpulIdr: 1000000, kunciSaldo: true,
+          pakaiKursUsd: true, kursAcuanUsd: 15000, deltaPersen: 10, aktif: true,
+        },
+      ],
+    });
+    vi.spyOn(api, 'anggaran').mockResolvedValue({
+      lingkup: 'PRIBADI',
+      bulan: todayIso.slice(0, 7),
+      waspadaPct: 70,
+      kritisPct: 90,
+      plafonManualIdr: null,
+      totalPemasukanBulanIni: 5000000,
+      totalPengeluaranBulanIni: 2760000,
+      totalPlafonIdr: 4000000,
+      pemakaianPct: 69,
+      status: 'AMAN',
+      warna: 'GREEN',
+      rules: [
+        { id: 1, lingkup: 'PRIBADI', namaKantong: 'Kebutuhan', peran: 'KEBUTUHAN', mode: 'PERSEN', nilai: 50, aktif: true },
+        { id: 2, lingkup: 'PRIBADI', namaKantong: 'Keinginan', peran: 'KEINGINAN', mode: 'PERSEN', nilai: 30, aktif: true },
+        { id: 3, lingkup: 'PRIBADI', namaKantong: 'Tabungan', peran: 'TABUNGAN', mode: 'PERSEN', nilai: 20, aktif: true },
+      ],
+    });
+    vi.spyOn(api, 'notes').mockResolvedValue([
+      {
+        id: 1, userId: 1, penulis: 'admin', judul: 'Export PDF', isi: 'Cetak laporan bulanan',
+        kategori: 'IDE_FITUR', prioritas: 'SEDANG', status: 'BARU',
+        createdAt: todayIso + 'T09:00:00', updatedAt: todayIso + 'T09:00:00',
+      },
+    ]);
     vi.spyOn(api, 'kita').mockResolvedValue({
       canInvite: true,
       me: 1,
@@ -349,7 +396,7 @@ describe('TransactionTable, TransactionForm, Views, and Router', () => {
         { id: 2, nama: 'Pasangan', foto: 'data:image/jpeg;base64,AA==' },
       ],
       items: [
-        { id: 1, anggota: 1, jenis: 'MASUK', judul: 'Tabungan', jumlah: 500000, induk: null, tanggal: todayIso, foto: '', disukai: false },
+        { id: 1, anggota: 1, jenis: 'MASUK', judul: 'Tabungan', jumlah: 500000, induk: null, tanggal: todayIso, foto: '', disukai: false, kategoriId: 1, kategori: 'Gaji', sumberTransaksiId: 10 },
         { id: 2, anggota: 1, jenis: 'IMPIAN', judul: 'Liburan', jumlah: 1000000, induk: null, tanggal: todayIso, foto: '', disukai: false },
         { id: 3, anggota: 2, jenis: 'PESAN', judul: 'Semangat!', jumlah: 0, induk: null, tanggal: todayIso, foto: '', disukai: false },
       ],
@@ -436,10 +483,20 @@ describe('TransactionTable, TransactionForm, Views, and Router', () => {
       await kitaView.setProps({ roomIndex: idx });
     }
     await kitaView.setProps({ roomIndex: 0 });
+    // Test Dompet kita table filters & search
+    expect(kitaView.find('.kita-table').exists()).toBe(true);
+    await kitaView.find('[aria-label="Cari catatan dompet kita"]').setValue('tidak-ada');
+    expect(kitaView.text()).toContain('Tidak ada catatan yang cocok dengan filter.');
+    const resetBtn = kitaView.findAll('button').find((b) => b.text() === 'Reset filter');
+    await resetBtn.trigger('click');
+    await kitaView.find('[aria-label="Filter jenis dompet kita"]').setValue('MASUK');
+    await kitaView.find('[aria-label="Filter kategori dompet kita"]').setValue('Gaji');
+
     const addMasukBtn = kitaView.findAll('.room-actions button')[0];
     await addMasukBtn.trigger('click');
     await kitaView.find('form').trigger('submit.prevent');
     await flushPromises();
+    expect(api.kita).toHaveBeenCalledWith('/entries', 'POST', expect.objectContaining({ ambilDariPribadi: true }));
 
     // Edit and delete an entry in Dompet kita
     await kitaView.find('[aria-label="Edit catatan"]').trigger('click');
@@ -465,6 +522,13 @@ describe('TransactionTable, TransactionForm, Views, and Router', () => {
 
     const dash = mount(Dashboard, { global: { plugins: [router] } });
     await flushPromises();
+    // Test navbar Profile button & modal
+    await dash.find('[aria-label="Buka profil"]').trigger('click');
+    await flushPromises();
+    expect(dash.text()).toContain('Profil pengguna');
+    const closeProfileBtn = dash.findAll('[role="dialog"] button').find((b) => b.text() === 'Tutup');
+    await closeProfileBtn.trigger('click');
+
     // Test mobile bottom tabs & "Lainnya" modal
     const navButtons = dash.findAll('nav[aria-label="Menu utama"] button');
     await navButtons[4].trigger('click'); // Lainnya
@@ -475,6 +539,9 @@ describe('TransactionTable, TransactionForm, Views, and Router', () => {
     expect(dash.text()).toContain('Ringkasan keuangan');
 
     await dash.find('[aria-label="Bulan distribusi kategori"]').setValue('2026-11');
+    await flushPromises();
+    const allMonthsBtn = dash.findAll('button').find((b) => b.text() === 'Semua bulan');
+    await allMonthsBtn.trigger('click');
     await flushPromises();
     await dash.find('[aria-label="Cari transaksi"]').setValue('Gaji');
     await dash.find('[aria-label="Filter jenis"]').setValue('PEMASUKAN');
@@ -505,5 +572,149 @@ describe('TransactionTable, TransactionForm, Views, and Router', () => {
     await flushPromises();
     expect(app.find('#app').exists()).toBe(true);
     app.unmount();
+
+    // Test SavingsPanel interactions (create, sisihkan, tarik, reset kurs, manual rate, delete)
+    const savings = mount(SavingsPanel, { props: { lingkup: 'PRIBADI' } });
+    await flushPromises();
+    expect(savings.text()).toContain('Saldo Bebas Pakai');
+    expect(savings.text()).toContain('Dana Ditabung');
+    expect(savings.text()).toContain('Total Kekayaan');
+    expect(savings.text()).toContain('USD +10%');
+
+    await savings.findAll('button').find((b) => b.text().includes('Target baru')).trigger('click');
+    await savings.find('[role="dialog"] form').trigger('submit.prevent');
+    await flushPromises();
+
+    await savings.findAll('button').find((b) => b.text() === 'Sisihkan').trigger('click');
+    await savings.find('[role="dialog"] form').trigger('submit.prevent');
+    await flushPromises();
+
+    await savings.findAll('button').find((b) => b.text() === 'Tarik').trigger('click');
+    await savings.find('[role="dialog"] form').trigger('submit.prevent');
+    await flushPromises();
+
+    await savings.find('[aria-label="Reset acuan kurs ke kurs saat ini"]').trigger('click');
+    await flushPromises();
+
+    await savings.findAll('button').find((b) => b.text().includes('Atur kurs USD')).trigger('click');
+    await savings.find('[role="dialog"] form').trigger('submit.prevent');
+    await flushPromises();
+
+    await savings.find('[aria-label="Hapus target tabungan"]').trigger('click');
+    await flushPromises();
+    savings.unmount();
+
+    // Test BudgetAlertBar boundary statuses (69%, 70%, 89%, 90%, 105%) and rule/threshold modals
+    const baseBudget = {
+      lingkup: 'PRIBADI',
+      bulan: '2026-12',
+      waspadaPct: 70,
+      kritisPct: 90,
+      plafonManualIdr: null,
+      totalPemasukanBulanIni: 1250000,
+      totalPlafonIdr: 1000000,
+      rules: [
+        { id: 1, namaKantong: 'Kebutuhan', peran: 'KEBUTUHAN', mode: 'PERSEN', nilai: 50, aktif: true },
+        { id: 2, namaKantong: 'Keinginan', peran: 'KEINGINAN', mode: 'PERSEN', nilai: 30, aktif: true },
+        { id: 3, namaKantong: 'Tabungan', peran: 'TABUNGAN', mode: 'PERSEN', nilai: 20, aktif: true },
+      ],
+    };
+    const boundaryCases = [
+      { pct: 69, status: 'AMAN', warna: 'GREEN', label: 'Aman' },
+      { pct: 70, status: 'WASPADA', warna: 'AMBER', label: 'Waspada' },
+      { pct: 89, status: 'WASPADA', warna: 'AMBER', label: 'Waspada' },
+      { pct: 90, status: 'KRITIS', warna: 'RED', label: 'Kritis / Boros' },
+      { pct: 105, status: 'KRITIS', warna: 'RED', label: 'Kritis / Boros' },
+    ];
+    for (const c of boundaryCases) {
+      vi.spyOn(api, 'anggaran').mockResolvedValueOnce({
+        ...baseBudget,
+        totalPengeluaranBulanIni: c.pct * 10000,
+        pemakaianPct: c.pct,
+        status: c.status,
+        warna: c.warna,
+      });
+      const bar = mount(BudgetAlertBar, { props: { lingkup: 'PRIBADI', bulan: '2026-12' } });
+      await flushPromises();
+      expect(bar.find('[data-testid="budget-status-badge"]').text()).toContain(c.label);
+      expect(bar.find('[data-testid="budget-status-badge"]').text()).toContain(`${c.pct}%`);
+      bar.unmount();
+    }
+
+    const barInteractive = mount(BudgetAlertBar, { props: { lingkup: 'PRIBADI', bulan: '2026-12' } });
+    await flushPromises();
+    await barInteractive.findAll('button').find((b) => b.text() === 'Kantong Auto-Split').trigger('click');
+    await barInteractive.findAll('[role="dialog"] button').find((b) => b.text().includes('Tambah kantong')).trigger('click');
+    // Adding 10% to 50+30+20 makes 110% -> triggers >100% validation
+    await barInteractive.find('[role="dialog"] form').trigger('submit.prevent');
+    expect(barInteractive.text()).toContain('100%');
+    // Switch new pocket to TETAP and submit
+    const modeSelects = barInteractive.findAll('[role="dialog"] select');
+    await modeSelects[modeSelects.length - 1].setValue('TETAP');
+    const nameInputs = barInteractive.findAll('[role="dialog"] input[type="text"], [role="dialog"] input:not([type])');
+    nameInputs[nameInputs.length - 1].element.value = 'Sedekah';
+    await nameInputs[nameInputs.length - 1].trigger('input');
+    await barInteractive.find('[role="dialog"] form').trigger('submit.prevent');
+    await flushPromises();
+
+    await barInteractive.findAll('button').find((b) => b.text() === 'Atur ambang').trigger('click');
+    await barInteractive.find('[aria-label="Batas Waspada (%)"]').setValue('95');
+    await barInteractive.find('[role="dialog"] form').trigger('submit.prevent');
+    expect(barInteractive.text()).toContain('Waspada < Kritis');
+    await barInteractive.find('[aria-label="Batas Waspada (%)"]').setValue('65');
+    await barInteractive.find('[aria-label="Batas Kritis (%)"]').setValue('85');
+    await barInteractive.find('[role="dialog"] form').trigger('submit.prevent');
+    await flushPromises();
+    barInteractive.unmount();
+
+    // Test FeatureNotesModal (filter, copy markdown, create, edit, change status, delete)
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const notesModal = mount(FeatureNotesModal, { props: { modelValue: false } });
+    await notesModal.setProps({ modelValue: true });
+    await flushPromises();
+    expect(notesModal.text()).toContain('Export PDF');
+
+    // Copy Markdown
+    await notesModal.findAll('button').find((b) => b.text().includes('Salin Markdown')).trigger('click');
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Export PDF'));
+
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    await notesModal.findAll('button').find(b => b.text().includes('Tersalin!')).trigger('click');
+    expect(notesModal.text()).toContain('Papan klip tidak tersedia');
+    expect(notesModal.text()).not.toContain('Tersalin!');
+
+    // Filter status
+    await notesModal.findAll('[aria-label="Filter status catatan"] button')[3].trigger('click'); // Selesai (empty)
+    expect(notesModal.text()).toContain('Belum ada catatan pada filter ini');
+    await notesModal.findAll('[aria-label="Filter status catatan"] button')[0].trigger('click'); // Semua
+
+    // Change status inline
+    await notesModal.find('[aria-label="Ubah status Export PDF"]').setValue('DIRENCANAKAN');
+    await flushPromises();
+
+    expect(api.notes).toHaveBeenCalledWith('/1', 'PUT', expect.objectContaining({ status: 'DIRENCANAKAN' }));
+    // Create new note
+    await notesModal.findAll('button').find((b) => b.text().includes('Tambah catatan')).trigger('click');
+    await notesModal.find('[aria-label="Judul catatan"]').setValue('Dark Mode Chart');
+    await notesModal.find('[aria-label="Detail catatan"]').setValue('Perjelas garis grid');
+    await notesModal.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    expect(api.notes).toHaveBeenCalledWith('', 'POST', expect.objectContaining({ judul: 'Dark Mode Chart' }));
+    // Edit note
+    await notesModal.find('[aria-label="Edit catatan fitur"]').trigger('click');
+    await notesModal.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    window.confirm.mockReturnValueOnce(false);
+    await notesModal.find('[aria-label="Hapus catatan fitur"]').trigger('click');
+    expect(api.notes).not.toHaveBeenCalledWith('/1', 'DELETE');
+    // Delete note
+    await notesModal.find('[aria-label="Hapus catatan fitur"]').trigger('click');
+    await flushPromises();
+    expect(api.notes).toHaveBeenCalledWith('/1', 'DELETE');
+    notesModal.unmount();
   });
 });

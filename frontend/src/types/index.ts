@@ -33,6 +33,33 @@ export interface TransactionFormData {
   category: string;
   description?: string;
   date: string;
+  autoSplit?: boolean;
+}
+
+export interface AllocationRule {
+  id?: number;
+  lingkup?: 'PRIBADI' | 'KITA';
+  namaKantong: string;
+  peran: 'TABUNGAN' | 'KEBUTUHAN' | 'KEINGINAN' | 'LAINNYA';
+  mode: 'PERSEN' | 'TETAP';
+  nilai: number;
+  targetTabunganId?: number | null;
+  aktif: boolean;
+}
+
+export interface BudgetSummary {
+  lingkup: 'PRIBADI' | 'KITA';
+  bulan: string;
+  waspadaPct: number;
+  kritisPct: number;
+  plafonManualIdr: number | null;
+  totalPemasukanBulanIni: number;
+  totalPengeluaranBulanIni: number;
+  totalPlafonIdr: number;
+  pemakaianPct: number;
+  status: 'AMAN' | 'WASPADA' | 'KRITIS';
+  warna: 'GREEN' | 'AMBER' | 'RED';
+  rules: AllocationRule[];
 }
 
 export interface Ringkasan {
