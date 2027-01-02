@@ -872,7 +872,30 @@ describe('Receipt scanner (Tahap 6)', () => {
       expect(scanSpy).toHaveBeenCalledTimes(1);
       expect(form.text()).toContain('Struk terbaca: Alfamart (2 item)');
       expect(form.text()).toContain('Air Mineral');
-      expect(form.find('textarea').element.value).toContain('QRIS');
+      expect(form.find('#transaction-description').element.value).toContain('QRIS');
+
+      await form.find('#receipt-prompt').setValue('ambil kopi saja');
+      scanSpy.mockResolvedValueOnce({
+        isReceipt: true,
+        merchant: 'Alfamart',
+        tanggal: '2027-01-02',
+        jenis: 'PENGELUARAN',
+        kategoriId: 2,
+        kategori: 'Makan',
+        total: 12000,
+        pajak: 0,
+        diskon: 0,
+        metodePembayaran: 'QRIS',
+        items: [{ nama: 'Kopi Susu', qty: 1, hargaSatuan: 12000, subtotal: 12000 }],
+        judulSaran: 'Kopi Susu Alfamart',
+        deskripsiSaran: '1x Kopi Susu (12000) | Pembayaran: QRIS',
+        modelUsed: 'gemini-3.5-flash-lite',
+        cached: false,
+      });
+      await form.findAll('button').find((b) => b.text() === 'Pindai ulang').trigger('click');
+      await flushPromises();
+      expect(scanSpy).toHaveBeenLastCalledWith(expect.any(File), 'ambil kopi saja');
+      expect(form.text()).toContain('Kopi Susu');
 
       const titleInput = form.findAll('input')[0];
       titleInput.element.value = 'Belanja Mingguan Alfamart';
@@ -881,7 +904,7 @@ describe('Receipt scanner (Tahap 6)', () => {
 
       expect(form.emitted('submit')?.[0]?.[0]).toMatchObject({
         title: 'Belanja Mingguan Alfamart',
-        amount: 19000,
+        amount: 12000,
         type: 'PENGELUARAN',
         categoryId: 2,
         date: '2027-01-02',

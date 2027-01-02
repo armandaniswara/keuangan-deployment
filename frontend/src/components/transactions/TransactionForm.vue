@@ -62,6 +62,8 @@ const receiptInput = ref<HTMLInputElement | null>(null);
 const scanning = ref(false);
 const scanError = ref('');
 const scanResult = ref<ReceiptScanResponse | null>(null);
+const scanPrompt = ref('');
+const lastReceiptFile = ref<File | null>(null);
 const previewUrl = ref('');
 const types = { PEMASUKAN: 'Pemasukan', PENGELUARAN: 'Pengeluaran' } as const;
 const options = computed(() => store.historyCategories.filter(k =>
@@ -80,6 +82,8 @@ function resetScanState() {
   scanning.value = false;
   scanError.value = '';
   scanResult.value = null;
+  scanPrompt.value = '';
+  lastReceiptFile.value = null;
   if (receiptInput.value) receiptInput.value.value = '';
 }
 
@@ -102,12 +106,13 @@ async function processReceiptFile(file: File | undefined) {
       previewUrl.value = '';
     }
   }
+  lastReceiptFile.value = file;
   scanError.value = '';
   scanResult.value = null;
   scanning.value = true;
   try {
     const prepared = await compressReceiptImage(file);
-    const res = await api.scanReceipt(prepared);
+    const res = await api.scanReceipt(prepared, scanPrompt.value);
     scanResult.value = res;
     form.value.type = res.jenis;
     const validCats = store.historyCategories.filter(k => k.jenis === res.jenis && k.aktif);
@@ -133,6 +138,12 @@ function onReceiptSelected(event: Event) {
 
 function onReceiptDrop(event: DragEvent) {
   void processReceiptFile(event.dataTransfer?.files?.[0]);
+}
+
+function rescanWithPrompt() {
+  if (lastReceiptFile.value) {
+    void processReceiptFile(lastReceiptFile.value);
+  }
 }
 
 onBeforeUnmount(clearPreviewUrl);
@@ -226,6 +237,30 @@ watch(() => props.modelValue, open => {
           >
             <CameraIcon class="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{{ scanning ? 'Memindai...' : (scanResult ? 'Ganti foto struk' : 'Pilih foto struk') }}</span>
+          </button>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2">
+          <div class="flex-1 min-w-0">
+            <label for="receipt-prompt" class="sr-only">Instruksi filter struk (opsional)</label>
+            <textarea
+              id="receipt-prompt"
+              v-model="scanPrompt"
+              rows="1"
+              maxlength="300"
+              :disabled="scanning || props.submitting"
+              class="field py-2 text-xs resize-none"
+              placeholder="Instruksi opsional, misal: ambil menu kopi saja"
+            />
+          </div>
+          <button
+            v-if="lastReceiptFile"
+            type="button"
+            @click="rescanWithPrompt"
+            :disabled="scanning || props.submitting"
+            class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-xs font-medium text-gray-800 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-600 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap transition-colors"
+          >
+            Pindai ulang
           </button>
         </div>
 

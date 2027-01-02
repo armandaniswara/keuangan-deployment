@@ -259,3 +259,26 @@ public record ReceiptScanResponse(
    - Coverage JaCoCo pada kelas baru `>= 85%` agar Quality Gate SonarQube (`>= 80%`) tetap hijau.
 2. **Build & E2E Test Frontend (`npm run build` & Playwright `finance.spec.js`)**:
    - Klik tombol **Scan struk** -> unggah sampel gambar PNG/JPEG -> pastikan `Judul`, `Jumlah (Rp)`, `Tanggal`, `Kategori`, dan `Deskripsi` terisi otomatis -> ubah nominal/judul -> klik **Simpan** -> pastikan transaksi muncul di `TransactionTable` dan rincian item tersimpan.
+
+---
+
+## 6. Pembaruan: Custom Prompt Filter Item Struk (Misal: "Ambil Menu Kopi Saja")
+
+### 6.1 Tujuan
+Memungkinkan pengguna memberi instruksi tambahan saat memindai struk (contoh: *"ambil menu salah satu kopi doang"* atau *"hitung makanan saja, abaikan minuman"*), sehingga Gemini hanya mengekstrak item yang diminta dan menghitung `total` khusus item tersebut.
+
+### 6.2 Perubahan Backend
+- **`ReceiptController.java`**:
+  - Terima parameter opsional `@RequestParam(value = "prompt", required = false) String prompt` pada `POST /api/v1/transaksi/scan-struk`.
+- **`ReceiptScannerService.java`**:
+  - Overload `scan(MultipartFile file, @Nullable String customPrompt)` (dengan `scan(file)` tetap memanggil `scan(file, null)`).
+  - Batasi panjang `customPrompt` maksimal `300` karakter.
+  - Sisipkan hash `SHA-256` dari `customPrompt` ke key cache Redis (`struk:cache:<userId>:<imageHash>:<promptHash>`) agar hasil scan foto yang sama dengan prompt berbeda tidak saling menimpa.
+  - Perbarui `SYSTEM_INSTRUCTION` dan `buildPrompt(...)` agar Gemini wajib memfilter array `items` serta menghitung `total` hanya dari item yang diminta pengguna.
+
+### 6.3 Perubahan Frontend
+- **`frontend/src/services/api.ts`**:
+  - `scanReceipt(file: File, prompt?: string)` meneruskan field `prompt` ke `FormData` bila diisi.
+- **`frontend/src/components/transactions/TransactionForm.vue`**:
+  - Tambahkan kolom input opsional `#receipt-prompt` (*"Instruksi opsional, misal: ambil menu kopi saja"*) di dalam kartu **Scan struk otomatis**.
+  - Simpan referensi file terakhir (`lastReceiptFile`) dan sediakan tombol **"Pindai ulang"** agar pengguna bisa mengubah instruksi prompt lalu memindai ulang struk yang sama tanpa memilih ulang file.

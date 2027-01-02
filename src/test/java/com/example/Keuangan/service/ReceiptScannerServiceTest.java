@@ -158,6 +158,30 @@ class ReceiptScannerServiceTest {
         ReceiptScanResponse second = service.scan(file);
         assertThat(second.cached()).isTrue();
         assertThat(second.total()).isEqualByComparingTo("19000");
+
+        // Same image with a custom prompt uses a distinct cache key and sends the instruction to Gemini.
+        String coffeeOnly = """
+                {
+                  "isReceipt": true,
+                  "merchant": "Alfamart",
+                  "tanggal": "2027-01-02",
+                  "jenis": "PENGELUARAN",
+                  "kategoriSaran": "Makanan & Minuman",
+                  "total": 7000,
+                  "items": [
+                    { "nama": "Kopi Susu", "qty": 1, "hargaSatuan": 7000, "subtotal": 7000 }
+                  ],
+                  "judulSaran": "Kopi Susu Alfamart"
+                }
+                """;
+        server.verify();
+        server.reset();
+        server.expect(requestTo("https://gemini.test/v1/interactions"))
+                .andRespond(withSuccess(wrapInteractionsJson(coffeeOnly), MediaType.APPLICATION_JSON));
+        ReceiptScanResponse filtered = service.scan(file, "ambil kopi saja");
+        assertThat(filtered.cached()).isFalse();
+        assertThat(filtered.total()).isEqualByComparingTo("7000");
+        assertThat(filtered.judulSaran()).isEqualTo("Kopi Susu Alfamart");
         server.verify();
     }
 

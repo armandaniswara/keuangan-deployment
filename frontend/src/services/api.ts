@@ -138,9 +138,12 @@ class ApiService {
     };
   }
 
-  async scanReceipt(file: File): Promise<ReceiptScanResponse> {
+  async scanReceipt(file: File, prompt?: string): Promise<ReceiptScanResponse> {
     const formData = new FormData();
     formData.append('file', file);
+    if (prompt && prompt.trim()) {
+      formData.append('prompt', prompt.trim());
+    }
     const response = await this.client.post<ReceiptScanResponse>('/transaksi/scan-struk', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 30000,

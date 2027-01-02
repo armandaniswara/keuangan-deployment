@@ -43,6 +43,7 @@ import java.util.stream.Collectors;
 public class ReceiptScannerService {
 
     static final int MAX_FILE_BYTES = 5 * 1024 * 1024;
+    static final int MAX_PROMPT_LENGTH = 300;
     private static final String API_REVISION = "2026-05-20";
     private static final String CACHE_PREFIX = "struk:cache:";
     private static final String RATE_LIMIT_PREFIX = "struk:rl:";
@@ -52,7 +53,9 @@ public class ReceiptScannerService {
             "Anda adalah ekstraktor struk belanja, nota, dan bukti transaksi Indonesia. "
                     + "Baca gambar secara teliti, abaikan teks promosi, tulis nominal dalam angka Rupiah penuh "
                     + "tanpa pemisah ribuan (contoh Rp18.500 ditulis 18500), tanggal format YYYY-MM-DD, "
-                    + "dan pilih kategoriSaran yang paling sesuai dari daftar kategori aktif.";
+                    + "dan pilih kategoriSaran yang paling sesuai dari daftar kategori aktif. "
+                    + "Jika pengguna memberikan instruksi tambahan (misalnya hanya mengambil item tertentu seperti kopi saja), "
+                    + "masukkan HANYA item yang diminta ke array items dan hitung total hanya dari item yang diminta tersebut.";
 
     private static final ObjectMapper JSON = JsonMapper.builder().build();
     private static final Map<String, Object> RECEIPT_JSON_SCHEMA = buildReceiptJsonSchema();
@@ -88,6 +91,10 @@ public class ReceiptScannerService {
     }
 
     public ReceiptScanResponse scan(MultipartFile file) {
+        return scan(file, null);
+    }
+
+    public ReceiptScanResponse scan(MultipartFile file, @Nullable String customPrompt) {
         Long userId = currentUser.getUserId();
         if (userId == null) {
             throw new AccessDeniedException("Autentikasi diperlukan");
@@ -106,7 +113,8 @@ public class ReceiptScannerService {
             throw new ReceiptScanException(HttpStatus.BAD_REQUEST, "Format file harus berupa gambar JPG, PNG, atau WebP.");
         }
 
-        String cacheKey = CACHE_PREFIX + userId + ":" + sha256Hex(bytes);
+        String normalizedPrompt = normalizePrompt(customPrompt);
+        String cacheKey = buildCacheKey(userId, bytes, normalizedPrompt);
         ReceiptScanResponse cached = readCache(cacheKey);
         if (cached != null) {
             return cached.withCached(true);
@@ -123,7 +131,7 @@ public class ReceiptScannerService {
 
         List<KategoriResponse> expenseCats = kategoriService.list(JenisTransaksi.PENGELUARAN);
         List<KategoriResponse> incomeCats = kategoriService.list(JenisTransaksi.PEMASUKAN);
-        String prompt = buildPrompt(expenseCats, incomeCats);
+        String prompt = buildPrompt(expenseCats, incomeCats, normalizedPrompt);
         String base64Image = Base64.getEncoder().encodeToString(bytes);
 
         ModelCallResult modelResult = callWithFallback(prompt, base64Image, mimeType);
@@ -368,11 +376,35 @@ public class ReceiptScannerService {
         return candidates.getFirst();
     }
 
-    private static String buildPrompt(List<KategoriResponse> expenseCats, List<KategoriResponse> incomeCats) {
+    private static String buildPrompt(
+            List<KategoriResponse> expenseCats,
+            List<KategoriResponse> incomeCats,
+            @Nullable String customPrompt
+    ) {
         String expNames = expenseCats.stream().map(KategoriResponse::nama).collect(Collectors.joining(", "));
         String incNames = incomeCats.stream().map(KategoriResponse::nama).collect(Collectors.joining(", "));
-        return "Ekstrak data struk ini. Daftar kategori PENGELUARAN aktif: [" + expNames
+        String base = "Ekstrak data struk ini. Daftar kategori PENGELUARAN aktif: [" + expNames
                 + "]. Daftar kategori PEMASUKAN aktif: [" + incNames + "].";
+        if (customPrompt != null) {
+            return base + " Instruksi tambahan pengguna (WAJIB diikuti untuk memfilter item dan menghitung total hanya untuk item yang diminta): \""
+                    + customPrompt + "\".";
+        }
+        return base;
+    }
+
+    private static String normalizePrompt(@Nullable String customPrompt) {
+        String cleaned = trimToNull(customPrompt);
+        if (cleaned == null) return null;
+        return cleaned.length() > MAX_PROMPT_LENGTH ? cleaned.substring(0, MAX_PROMPT_LENGTH) : cleaned;
+    }
+
+    private static String buildCacheKey(Long userId, byte[] imageBytes, @Nullable String normalizedPrompt) {
+        String imageHash = sha256Hex(imageBytes);
+        if (normalizedPrompt == null) {
+            return CACHE_PREFIX + userId + ":" + imageHash;
+        }
+        String promptHash = sha256Hex(normalizedPrompt.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return CACHE_PREFIX + userId + ":" + imageHash + ":" + promptHash;
     }
 
     private static String buildSuggestedTitle(String judulSaran, String merchant) {

@@ -71,10 +71,10 @@ class ReceiptControllerTest {
                 "gemini-3.5-flash-lite",
                 false
         );
-        when(receiptScannerService.scan(any())).thenReturn(response);
+        when(receiptScannerService.scan(any(), any())).thenReturn(response);
 
         var file = new MockMultipartFile("file", "struk.jpg", "image/jpeg", new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF});
-        mockMvc.perform(multipart("/api/v1/transaksi/scan-struk").file(file))
+        mockMvc.perform(multipart("/api/v1/transaksi/scan-struk").file(file).param("prompt", "ambil roti saja"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.merchant").value("Alfamart"))
                 .andExpect(jsonPath("$.total").value(19000))
@@ -87,19 +87,19 @@ class ReceiptControllerTest {
         var file = new MockMultipartFile("file", "bad.txt", "text/plain", "oops".getBytes());
 
         doThrow(new ReceiptScanException(HttpStatus.BAD_REQUEST, "Format file harus berupa gambar JPG, PNG, atau WebP."))
-                .when(receiptScannerService).scan(any());
+                .when(receiptScannerService).scan(any(), any());
         mockMvc.perform(multipart("/api/v1/transaksi/scan-struk").file(file))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Format file harus berupa gambar JPG, PNG, atau WebP."));
 
         doThrow(new ReceiptScanException(HttpStatus.UNPROCESSABLE_ENTITY, "Gambar tidak terdeteksi sebagai struk."))
-                .when(receiptScannerService).scan(any());
+                .when(receiptScannerService).scan(any(), any());
         mockMvc.perform(multipart("/api/v1/transaksi/scan-struk").file(file))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.message").value("Gambar tidak terdeteksi sebagai struk."));
 
         doThrow(new ReceiptScanException(HttpStatus.SERVICE_UNAVAILABLE, "GEMINI_API_KEY belum dikonfigurasi."))
-                .when(receiptScannerService).scan(any());
+                .when(receiptScannerService).scan(any(), any());
         mockMvc.perform(multipart("/api/v1/transaksi/scan-struk").file(file))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.message").value("GEMINI_API_KEY belum dikonfigurasi."));
