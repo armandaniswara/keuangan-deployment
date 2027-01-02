@@ -16,6 +16,7 @@ import ThemeToggle from '@/components/ui/ThemeToggle.vue';
 import BudgetAlertBar from '@/components/charts/BudgetAlertBar.vue';
 import {
   ArrowRightOnRectangleIcon,
+  CameraIcon,
   PlusIcon, MagnifyingGlassIcon, ExclamationTriangleIcon, DocumentTextIcon,
 } from '@heroicons/vue/24/outline';
 
@@ -70,7 +71,11 @@ const monthLabel = computed(() => selectedMonth.value
   ? new Date(selectedMonth.value + '-01T12:00:00').toLocaleString('id-ID', { month: 'long', year: 'numeric' })
   : 'Semua bulan');
 const showForm = ref(false);
-watch(showForm, () => { saveError.value = ''; });
+const scanOnOpen = ref(false);
+watch(showForm, (open) => {
+  saveError.value = '';
+  if (!open) scanOnOpen.value = false;
+});
 const isEditing = ref(false);
 const editingTransaction = ref<Transaction | null>(null);
 const loading = ref(true);
@@ -133,6 +138,7 @@ function handleEdit(id: number) {
   if (transaction) {
     editingTransaction.value = transaction;
     isEditing.value = true;
+    scanOnOpen.value = false;
     showForm.value = true;
   }
 }
@@ -164,6 +170,14 @@ async function handleFormSubmit(data: TransactionFormData) {
 function openAddForm() {
   isEditing.value = false;
   editingTransaction.value = null;
+  scanOnOpen.value = false;
+  showForm.value = true;
+}
+
+function openScanForm() {
+  isEditing.value = false;
+  editingTransaction.value = null;
+  scanOnOpen.value = true;
   showForm.value = true;
 }
 
@@ -261,6 +275,9 @@ watch(together, (isTogether) => {
                 : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700'">
               Semua bulan
             </button>
+            <Button variant="secondary" @click="openScanForm" aria-label="Scan struk" class="whitespace-nowrap max-sm:px-3">
+              <CameraIcon class="w-5 h-5" aria-hidden="true" /> <span>Scan<span class="hidden min-[420px]:inline"> struk</span></span>
+            </Button>
             <Button @click="openAddForm" aria-label="Tambah transaksi" class="whitespace-nowrap max-sm:px-3">
               <PlusIcon class="w-5 h-5" /> <span>Tambah<span class="hidden min-[420px]:inline"> transaksi</span></span>
             </Button>
@@ -302,7 +319,7 @@ watch(together, (isTogether) => {
     </main>
 
     <TransactionForm v-model="showForm" :submitting="submitting" :save-error="saveError" :is-editing="isEditing"
-      :initial-data="editingTransaction" :split-rules="personalSplitRules" @submit="handleFormSubmit" />
+      :initial-data="editingTransaction" :split-rules="personalSplitRules" :auto-trigger-scan="scanOnOpen" @submit="handleFormSubmit" />
 
     <FeatureNotesModal v-model="notesOpen" />
 

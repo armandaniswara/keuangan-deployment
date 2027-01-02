@@ -88,3 +88,28 @@ export interface AuthResponse {
   id: number;
   username: string;
 }
+
+export interface ReceiptItem {
+  nama: string;
+  qty: number;
+  hargaSatuan: number | null;
+  subtotal: number;
+}
+
+export interface ReceiptScanResponse {
+  isReceipt: boolean;
+  merchant: string | null;
+  tanggal: string;
+  jenis: Jenis;
+  kategoriId: number | null;
+  kategori: string | null;
+  total: number;
+  pajak: number | null;
+  diskon: number | null;
+  metodePembayaran: string | null;
+  items: ReceiptItem[];
+  judulSaran: string;
+  deskripsiSaran: string;
+  modelUsed: string;
+  cached: boolean;
+}

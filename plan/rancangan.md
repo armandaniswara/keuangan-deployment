@@ -16,6 +16,7 @@ Dokumen ini adalah daftar isi utama. Setiap tahap dipecah ke file terpisah agar 
 | 4 | Alokasi Otomatis (Auto-Split `%` atau nominal tetap) | **Belum Ada (0%)** | [Tahap 3](tahap-3-auto-split-dan-early-warning.md) |
 | 7 | Early Warning "Mendekati Boros" (Hijau / Kuning / Merah bisa diset) | **Belum Ada (0%)** | [Tahap 3](tahap-3-auto-split-dan-early-warning.md) |
 | 5 | Catatan / Note untuk plan & feedback fitur ke depan | **Selesai lokal (tes dan build lulus)** | [Tahap 4](tahap-4-catatan-feedback.md) |
+| 11 | Upload & Scan Struk Otomatis via Gemini API (`Preview & Edit`) | **Selesai lokal (tes dan build lulus)** | [Tahap 6](tahap-6-upload-struk-gemini.md) |
 | - | Audit CI/CD Gabungan (Sonar `>= 80%`, Snyk, Trivy) & Deploy VPS | **Tahap Akhir** | [Tahap 5](tahap-5-verifikasi-dan-deploy.md) |
 
 ## Cara Eksekusi Hemat Token

@@ -1,8 +1,19 @@
 import { accessKey, clearSession, saveSession } from './session';
 import axios, { type AxiosInstance, type AxiosError, type InternalAxiosRequestConfig } from 'axios';
-import type { Kategori, Transaction, Ringkasan, KategoriTotal, Bulanan, User, TransactionFormData, AuthResponse } from '@/types';
+import type {
+  Kategori,
+  Transaction,
+  Ringkasan,
+  KategoriTotal,
+  Bulanan,
+  User,
+  TransactionFormData,
+  AuthResponse,
+  ReceiptScanResponse,
+} from '@/types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+const DESC_SEPARATOR = '\n---\n';
 
 interface BackendTransaction {
   id: number;
@@ -99,27 +110,42 @@ class ApiService {
 
   // Transform frontend data to match backend field names (Indonesian)
   private toBackendTransaction(data: TransactionFormData) {
+    const title = data.title.trim();
+    const extra = data.description?.trim();
+    const deskripsi = extra && extra !== title ? `${title}${DESC_SEPARATOR}${extra}` : title;
     return {
       tanggal: data.date,
       jenis: data.type,
       kategoriId: data.categoryId,
-      deskripsi: data.title,
+      deskripsi,
       jumlah: data.amount
     };
   }
 
   // Transform backend response to frontend Transaction type
   private fromBackendTransaction(backendTx: BackendTransaction): Transaction {
+    const rawDesc = backendTx.deskripsi || '';
+    const sepIdx = rawDesc.indexOf(DESC_SEPARATOR);
     return {
       id: backendTx.id,
-      title: backendTx.deskripsi || '',
+      title: sepIdx >= 0 ? rawDesc.slice(0, sepIdx) : rawDesc,
       amount: backendTx.jumlah,
       type: backendTx.jenis,
       categoryId: backendTx.kategoriId,
       category: backendTx.kategori ?? '',
-      description: backendTx.deskripsi || '',
+      description: sepIdx >= 0 ? rawDesc.slice(sepIdx + DESC_SEPARATOR.length) : '',
       date: backendTx.tanggal
     };
+  }
+
+  async scanReceipt(file: File): Promise<ReceiptScanResponse> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await this.client.post<ReceiptScanResponse>('/transaksi/scan-struk', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 30000,
+    });
+    return response.data;
   }
 
   // Transactions

@@ -1,11 +1,13 @@
 package com.example.Keuangan.controller;
 
+import com.example.Keuangan.service.ReceiptScannerService;
 import com.example.Keuangan.service.TransaksiService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -26,6 +28,17 @@ public class GlobalExceptionHandler {
         ex.getBindingResult().getFieldErrors().forEach(e ->
             errors.put(e.getField(), e.getDefaultMessage()));
         return ResponseEntity.badRequest().body(errors);
+    }
+
+    @ExceptionHandler(ReceiptScannerService.ReceiptScanException.class)
+    public ResponseEntity<Map<String, String>> handleReceiptScan(ReceiptScannerService.ReceiptScanException ex) {
+        return ResponseEntity.status(ex.getStatus()).body(Map.of("message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, String>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(Map.of("message", "Ukuran foto struk maksimal 5 MB."));
     }
 
     @ExceptionHandler(RuntimeException.class)

@@ -28,6 +28,7 @@ vi.mock('vue-chartjs', async () => {
 });
 
 import { formatCurrency, formatDate } from '@/utils/format';
+import { compressReceiptImage } from '@/utils/imageCompressor';
 import { useDarkMode } from '@/composables/useDarkMode';
 import { accessKey, clearSession, readSession, saveSession } from '@/services/session';
 import { api, apiErrorMessage } from '@/services/api';
@@ -716,5 +717,187 @@ describe('TransactionTable, TransactionForm, Views, and Router', () => {
     await flushPromises();
     expect(api.notes).toHaveBeenCalledWith('/1', 'DELETE');
     notesModal.unmount();
+  });
+});
+
+describe('Receipt scanner (Tahap 6)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('compresses large images and gracefully falls back when canvas is unavailable', async () => {
+    const small = new File([new Uint8Array(100)], 'small.jpg', { type: 'image/jpeg' });
+    expect(await compressReceiptImage(small)).toBe(small);
+
+    const large = new File([new Uint8Array(500 * 1024)], 'big.png', { type: 'image/png' });
+    const origCreateObjectUrl = URL.createObjectURL;
+    const origRevokeObjectUrl = URL.revokeObjectURL;
+    const origImage = globalThis.Image;
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    const origToBlob = HTMLCanvasElement.prototype.toBlob;
+
+    URL.createObjectURL = vi.fn(() => 'blob:mock-receipt');
+    URL.revokeObjectURL = vi.fn();
+    globalThis.Image = class {
+      width = 2400;
+      height = 1800;
+      onload = null;
+      onerror = null;
+      set src(_v) {
+        queueMicrotask(() => this.onload && this.onload());
+      }
+    };
+
+    try {
+      HTMLCanvasElement.prototype.getContext = vi.fn(() => null);
+      expect(await compressReceiptImage(large)).toBe(large);
+
+      HTMLCanvasElement.prototype.getContext = vi.fn(() => ({ drawImage: vi.fn() }));
+      HTMLCanvasElement.prototype.toBlob = function (cb) {
+        cb(new Blob([new Uint8Array(120 * 1024)], { type: 'image/jpeg' }));
+      };
+      const compressed = await compressReceiptImage(large);
+      expect(compressed.type).toBe('image/jpeg');
+      expect(compressed.name).toBe('big.jpg');
+      expect(compressed.size).toBe(120 * 1024);
+    } finally {
+      URL.createObjectURL = origCreateObjectUrl;
+      URL.revokeObjectURL = origRevokeObjectUrl;
+      globalThis.Image = origImage;
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      HTMLCanvasElement.prototype.toBlob = origToBlob;
+    }
+  });
+
+  it('sends multipart receipt scan and separates title/description on transaksi API', async () => {
+    saveSession({ id: 1, username: 'admin', token: 'secret-jwt' });
+    const client = api.client;
+    const origAdapter = client.defaults.adapter;
+    let capturedDeskripsi = '';
+
+    client.defaults.adapter = async (config) => {
+      const ok = (data) => ({ data, status: 200, statusText: 'OK', headers: {}, config });
+      if (config.url === '/transaksi/scan-struk') {
+        expect(config.method).toBe('post');
+        return ok({
+          isReceipt: true,
+          merchant: 'Alfamart',
+          tanggal: '2027-01-02',
+          jenis: 'PENGELUARAN',
+          kategoriId: 2,
+          kategori: 'Makan',
+          total: 19000,
+          pajak: 0,
+          diskon: 0,
+          metodePembayaran: 'QRIS',
+          items: [{ nama: 'Roti Tawar', qty: 1, hargaSatuan: 19000, subtotal: 19000 }],
+          judulSaran: 'Belanja Alfamart',
+          deskripsiSaran: '1x Roti Tawar (19000) | Pembayaran: QRIS',
+          modelUsed: 'gemini-3.5-flash-lite',
+          cached: false,
+        });
+      }
+      if (config.url === '/transaksi' && config.method === 'post') {
+        const parsed = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
+        capturedDeskripsi = parsed.deskripsi;
+        return ok({ id: 42, tanggal: '2027-01-02', jenis: 'PENGELUARAN', kategoriId: 2, kategori: 'Makan', deskripsi: capturedDeskripsi, jumlah: 19000 });
+      }
+      return ok({});
+    };
+
+    try {
+      const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'struk.jpg', { type: 'image/jpeg' });
+      const scan = await api.scanReceipt(file);
+      expect(scan.merchant).toBe('Alfamart');
+      expect(scan.total).toBe(19000);
+
+      const saved = await api.createTransaction({
+        title: 'Belanja Alfamart',
+        description: '1x Roti Tawar (19000) | Pembayaran: QRIS',
+        amount: 19000,
+        type: 'PENGELUARAN',
+        categoryId: 2,
+        category: 'Makan',
+        date: '2027-01-02',
+      });
+      expect(capturedDeskripsi).toBe('Belanja Alfamart\n---\n1x Roti Tawar (19000) | Pembayaran: QRIS');
+      expect(saved.title).toBe('Belanja Alfamart');
+      expect(saved.description).toBe('1x Roti Tawar (19000) | Pembayaran: QRIS');
+    } finally {
+      client.defaults.adapter = origAdapter;
+    }
+  });
+
+  it('auto-fills TransactionForm from receipt scan, supports preview/edit, and shows errors', async () => {
+    const store = useTransactionStore();
+    store.categories = sampleCategories;
+
+    const scanSpy = vi.spyOn(api, 'scanReceipt').mockResolvedValueOnce({
+      isReceipt: true,
+      merchant: 'Alfamart',
+      tanggal: '2027-01-02',
+      jenis: 'PENGELUARAN',
+      kategoriId: 2,
+      kategori: 'Makan',
+      total: 19000,
+      pajak: 0,
+      diskon: 0,
+      metodePembayaran: 'QRIS',
+      items: [
+        { nama: 'Air Mineral', qty: 2, hargaSatuan: 3500, subtotal: 7000 },
+        { nama: 'Roti Tawar', qty: 1, hargaSatuan: 12000, subtotal: 12000 },
+      ],
+      judulSaran: 'Belanja Alfamart',
+      deskripsiSaran: '2x Air Mineral (7000), 1x Roti Tawar (12000) | Pembayaran: QRIS',
+      modelUsed: 'gemini-3.5-flash-lite',
+      cached: false,
+    });
+
+    const form = mount(TransactionForm, {
+      props: { modelValue: false, submitting: false, saveError: '' },
+    });
+    await form.setProps({ modelValue: true });
+
+    const origCreateObjectUrl = URL.createObjectURL;
+    const origRevokeObjectUrl = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:preview-receipt');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      const fileInput = form.find('input[type="file"]');
+      const validFile = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'struk.jpg', { type: 'image/jpeg' });
+      Object.defineProperty(fileInput.element, 'files', { value: [validFile], configurable: true });
+      await fileInput.trigger('change');
+      await flushPromises();
+
+      expect(scanSpy).toHaveBeenCalledTimes(1);
+      expect(form.text()).toContain('Struk terbaca: Alfamart (2 item)');
+      expect(form.text()).toContain('Air Mineral');
+      expect(form.find('textarea').element.value).toContain('QRIS');
+
+      const titleInput = form.findAll('input')[0];
+      titleInput.element.value = 'Belanja Mingguan Alfamart';
+      await titleInput.trigger('input');
+      await form.find('form').trigger('submit.prevent');
+
+      expect(form.emitted('submit')?.[0]?.[0]).toMatchObject({
+        title: 'Belanja Mingguan Alfamart',
+        amount: 19000,
+        type: 'PENGELUARAN',
+        categoryId: 2,
+        date: '2027-01-02',
+      });
+
+      scanSpy.mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { data: { message: 'Gambar tidak terdeteksi sebagai struk' } },
+      });
+      await fileInput.trigger('change');
+      await flushPromises();
+      expect(form.find('[role="alert"]').text()).toContain('Gambar tidak terdeteksi sebagai struk');
+    } finally {
+      URL.createObjectURL = origCreateObjectUrl;
+      URL.revokeObjectURL = origRevokeObjectUrl;
+      form.unmount();
+    }
   });
 });
